@@ -580,6 +580,16 @@ STAFF_SKPT_MAX_VALUE = 131071
 AGE_COL = "PAGE"
 YEARS_COL = "PYRP"
 
+# Until the regular season starts, the overall the game shows for a first-year player is a scouting grade stored in the save (table RPGR), not one worked out from the ratings: in game, a rookie
+# with every rating raised to 99 kept the same overall, and changing only the stored grade changed it. The rows of signed players are gone in week 1.
+ROOKIE_GRADE_NOTE = ("First-year player: for now the game shows a stored scouting grade as the overall, so rating changes don't show there "
+                     "(usually until week 1 of the regular season).")
+
+
+def shows_stored_grade(row, stored_grades):
+    """Is the overall the game shows for this player still the stored scouting grade? A first-year player (0 years) who has a grade row in the save (stored_grades = the PGIDs that have one)."""
+    return (row.get(YEARS_COL, "") or "").strip() == "0" and (row.get("PGID", "") or "").strip() in stored_grades
+
 # -----------------------------
 # Personality (PTId, present on both PLAY and COCH with identical encoding -
 # confirmed via controlled test: PTId equals the 17-personality-type index,
@@ -1955,6 +1965,7 @@ class CSVModel:
         self.pssk_headers = []       # list[str]; empty if the save has no such table
         self.pssk_path = ""
         self.pssk_stored = 0         # how many PSSK rows the save file has (rows added since need the append import)
+        self.stored_grades = set()   # PGIDs with a stored scouting grade (table RPGR). Read for the note in the Player Editor; never written back
 
         self.team_col = None
         self.max_map = {}
@@ -2009,7 +2020,7 @@ class CSVModel:
 
     def _state_attrs(self):
         """The attributes a load replaces: a failed load puts them back."""
-        out = ["db_path", "pb_pending", "load_serial", "missing_tables", "pssk_stored", "team_col", "max_map"]
+        out = ["db_path", "pb_pending", "load_serial", "missing_tables", "pssk_stored", "stored_grades", "team_col", "max_map"]
         for _code, rows_attr, headers_attr, path_attr in DB_TABLE_ATTRS:
             out += [rows_attr, headers_attr, path_attr]
         return out
@@ -2023,9 +2034,11 @@ class CSVModel:
         before = {a: getattr(self, a) for a in self._state_attrs()}
         tmp_dir = tempfile.mkdtemp(prefix="hc09_bridge_load_")
         try:
-            self.run_bridge(["export", "--db", db_path, "--out", tmp_dir])
+            # RPGR is not in DB_TABLE_ATTRS on purpose: the editor only reads it, and a save never writes it
+            self.run_bridge(["export", "--db", db_path, "--out", tmp_dir, "--tables", ",".join([code for code, *_ in DB_TABLE_ATTRS] + ["RPGR"])])
 
             self.db_path = db_path
+            self.stored_grades = {(r.get("PGID", "") or "").strip() for r in self.load_csv(os.path.join(tmp_dir, "rpgr.csv"))[0]}
 
             for code, _rows_attr, _headers_attr, path_attr in DB_TABLE_ATTRS:
                 setattr(self, path_attr, os.path.join(tmp_dir, DB_TABLE_FILES[code]))
@@ -13337,7 +13350,9 @@ class App(tk.Tk):
 
         ttk.Button(right, text="Apply Motivator Boost...", command=self.on_open_motivator_dialog).pack(anchor="w", pady=(0, 6))
 
-        ttk.Label(right, text="Stats (described only)").pack(anchor="w")
+        self.lbl_rookie_note = ttk.Label(right, text=ROOKIE_GRADE_NOTE, foreground="gray", wraplength=560, justify="left")   # shown only for a player it applies to
+        self.lbl_stats_title = ttk.Label(right, text="Stats (described only)")
+        self.lbl_stats_title.pack(anchor="w")
 
         cols = ("stat", "cur_col", "cur_val", "max_col", "max_val")
         self.tree_stats = ttk.Treeview(right, columns=cols, show="headings", height=11)
@@ -15287,6 +15302,7 @@ class App(tk.Tk):
 
     # ---------- Stats ----------
     def clear_stats_view(self):
+        self.lbl_rookie_note.pack_forget()
         for iid in self.tree_stats.get_children():
             self.tree_stats.delete(iid)
         self.selected_stat_key = None
@@ -15300,6 +15316,8 @@ class App(tk.Tk):
             return
         r = self.model.players[self.selected_player_index]
         headers_set = set(self.model.player_headers)
+        if shows_stored_grade(r, self.model.stored_grades):
+            self.lbl_rookie_note.pack(anchor="w", pady=(0, 4), before=self.lbl_stats_title)
 
         for base_key in STAT_META.keys():
             cur_col = base_key if base_key in headers_set else None
