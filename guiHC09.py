@@ -9137,11 +9137,22 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
         rc = ttk.Combobox(mrow, state="readonly", width=34, textvariable=self.ref_var, values=list(self._ref_texts))
         rc.pack(side="left", padx=6)
         rc.bind("<<ComboboxSelected>>", lambda e: self._recompute())
+        rrow = ttk.Frame(top)
+        rrow.grid(row=3, column=0, columnspan=2, sticky="w")
+        ttk.Radiobutton(rrow, text="Randomize: each player up or down by up to", value="random", variable=self.mode_var, command=self._mode_changed).pack(side="left")
+        self.spread_var = tk.StringVar(value="8")
+        self.spread_box = ttk.Spinbox(rrow, from_=1, to=DC.MAX_DELTA, width=4, textvariable=self.spread_var, command=self._recompute)
+        self.spread_box.pack(side="left", padx=4)
+        self.spread_box.bind("<KeyRelease>", lambda e: self._recompute())
+        self.btn_roll = ttk.Button(rrow, text="Roll again", command=self._roll)
+        self.btn_roll.pack(side="left", padx=(8, 0))
+        ttk.Label(rrow, text="(the ticked ratings; nobody's new numbers are shown)", foreground="gray").pack(side="left", padx=8)
+        self.seed = random.randrange(1 << 30)
         grid = ttk.Frame(self)
         grid.pack(fill="x", padx=14, pady=(6, 2))
         ttk.Label(grid, text="Rating", font=("", 9, "bold")).grid(row=0, column=0, sticky="w", padx=(0, 18))
         ttk.Label(grid, text="Add (+) or subtract (-)", font=("", 9, "bold")).grid(row=0, column=1, sticky="w", padx=(0, 18))
-        ttk.Label(grid, text="Use for the average", font=("", 9, "bold")).grid(row=0, column=2, sticky="w")
+        ttk.Label(grid, text="Tick to use (average, random)", font=("", 9, "bold")).grid(row=0, column=2, sticky="w")
         self.delta_vars, self.use_vars, self.spins, self.checks = {}, {}, {}, {}
         for i, (code, label, _mx) in enumerate(DC.RATINGS):
             r, c = 1 + i % 4, (i // 4) * 3
@@ -9186,10 +9197,20 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
         return next(((t, c) for l, t, c in self.choices if l == label), (None, None))
 
     def _mode_changed(self):
-        adding = self.mode_var.get() == "add"
+        mode = self.mode_var.get()
+        adding = mode == "add"
         for code in self.spins:
             self.spins[code].configure(state="normal" if adding else "disabled")
             self.checks[code].configure(state="disabled" if adding else "normal")
+        self.spread_box.configure(state="normal" if mode == "random" else "disabled")
+        self.btn_roll.configure(state="normal" if mode == "random" else "disabled")
+        if mode == "random" and not any(var.get() for code, var in self.use_vars.items() if code != "PSPD"):
+            for code, var in self.use_vars.items():
+                var.set(True)                               # randomizing starts with every rating ticked: untick what should stay
+        self._recompute()
+
+    def _roll(self):
+        self.seed = random.randrange(1 << 30)
         self._recompute()
 
     def _reference(self):
@@ -9212,6 +9233,12 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
                     out[code] = d
             return out
         use = [code for code, var in self.use_vars.items() if var.get()]
+        if self.mode_var.get() == "random":
+            try:
+                spread = max(0, min(DC.MAX_DELTA, int(str(self.spread_var.get()).strip() or "0")))
+            except ValueError:
+                spread = 0
+            return DC.random_deltas(use, spread, self.seed) if use and spread else {}
         return DC.suggest_deltas(self.rows[table], dfcl, self._reference(), use) if use else {}
 
     def _recompute(self):
