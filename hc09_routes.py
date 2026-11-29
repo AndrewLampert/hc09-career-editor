@@ -44,7 +44,6 @@ def polyline(art, start_x):
 # found from the names of the game's plays (the depth that best separates the plays called Post from those called Slant, Curl from Hitch ...).
 POST_DEPTH = 6.5          # a diagonal toward the middle: a post from this deep, else a slant
 CURL_DEPTH = 4.5          # a stop back toward the quarterback: a curl from this deep, else a hitch
-DIG_DEPTH = 5.0           # a break toward the middle: an in (dig) from this deep, else a drag
 STEM = 1.5                # a first leg this long up the field is a stem (the route runs up before it breaks)
 
 
@@ -93,7 +92,7 @@ def classify(art, start_x):
     elif ang_last >= 68:
         name = "Out" if has_stem else "Flat"
     else:
-        name = "In" if (has_stem and depth >= DIG_DEPTH) else "Drag"
+        name = "In" if has_stem else "Drag"          # as with Out: a stem up the field and a flat break make it an in (short, medium or deep); without a stem it is a drag
     total_u = pts[-1][0]
     side = "sideline" if total_u > 2 else ("middle" if total_u < -2 else "")
     return {"name": name, "depth": round(depth, 1), "depth_word": depth_word(depth), "side": side, "points": pts}
