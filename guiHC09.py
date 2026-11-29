@@ -23,6 +23,7 @@ Run:
 
 import csv
 import math
+import io
 import os
 import re
 from collections import Counter, defaultdict
@@ -63,6 +64,11 @@ try:
     import hc09_playbooknames as PN
 except ImportError:                  # without it only renaming the default playbooks is missing
     PN = None
+
+try:
+    import hc09_textures as TEX
+except ImportError:                  # without it only the Xbox 360 portraits (XPR2 textures) are missing
+    TEX = None
 
 try:
     import hc09_draftclass as DC
@@ -3188,7 +3194,12 @@ def save_ui_prefs(prefs):
 # nested archive of ~3580 player headshots keyed by shortId, which PSXP
 # equals directly. Coach portraits (entry 1775) use the same mechanism but
 # the coach-side ID field hasn't been independently confirmed yet.
+# The numbers are the PS3 game's: other copies (the Xbox 360 game, 1826 and
+# 1824; modded files) keep the same entry ids, so the entry is looked up by
+# its id and the number is only the fallback. Xbox portraits are XPR2
+# textures (hc09_textures turns them into DDS).
 PORTRAIT_TOP_INDEX = {"player": 1777, "coach": 1775}
+PORTRAIT_ENTRY_ID = {"player": "804f8b0829a5ac9a", "coach": "67d0c2631514f166"}
 PORTRAIT_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".hc09_portrait_cache")
 _PORTRAIT_EXTRACT_LOCK = threading.Lock()
 
@@ -3206,7 +3217,7 @@ def ensure_portrait_archive(model, ast_path, kind, cache_path):
             os.remove(part)                                 # what a stopped run left behind
         except OSError:
             pass
-        model.run_bridge(["portrait-extract-archive", "--ast", ast_path, "--top-index", str(PORTRAIT_TOP_INDEX[kind]), "--out", part])
+        model.run_bridge(["portrait-extract-archive", "--ast", ast_path, "--entry-id", PORTRAIT_ENTRY_ID[kind], "--top-index", str(PORTRAIT_TOP_INDEX[kind]), "--out", part])
         if not os.path.isfile(part) or os.path.getsize(part) == 0:
             raise RuntimeError("The portrait archive could not be read out of the game files.")
         os.replace(part, cache_path)
@@ -3826,7 +3837,8 @@ class AssignPortraitDialog(tk.Toplevel):
             start_idx = shortids.index(current) if current in shortids else 0
             self._later(lambda: self._on_index_loaded(shortids, start_idx))
         except Exception as e:
-            self._later(lambda: self.lbl_status.configure(text=f"Couldn't load portrait archive: {e}"))
+            why = plain_bridge_error(e)
+            self._later(lambda: self.lbl_status.configure(text=f"Couldn't load portrait archive: {why}"))
 
     def _later(self, fn):
         """Run fn on the window's thread, but only if the window is still there (a result that arrives after Cancel must not touch destroyed widgets)."""
@@ -3878,7 +3890,7 @@ class AssignPortraitDialog(tk.Toplevel):
                 error = None
             except Exception as e:
                 pil_image = None
-                error = str(e)
+                error = plain_bridge_error(e)
             self._later(lambda: self._on_loaded(req_id, pil_image, error))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -12259,7 +12271,7 @@ class App(tk.Tk):
                 pil_image = self._load_portrait_image(kind, shortid)
             except Exception as e:
                 pil_image = None
-                error = str(e)
+                error = plain_bridge_error(e)
             else:
                 error = None
             call_later_if_alive(self, lambda: self._on_portrait_loaded(kind, req_id, pil_image, error))
@@ -12282,7 +12294,11 @@ class App(tk.Tk):
             ])
             if not result.get("found"):
                 return None
-            return Image.open(dds_path).convert("RGBA")
+            with open(dds_path, "rb") as f:
+                raw = f.read()
+            if TEX is not None:
+                raw = TEX.portrait_dds(raw)                # the Xbox 360 game's XPR2 textures become DDS
+            return Image.open(io.BytesIO(raw)).convert("RGBA")
         finally:
             try:
                 os.remove(dds_path)
