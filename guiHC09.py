@@ -481,6 +481,10 @@ PLAYER_PVSB_MAX_VALUE = 16383
 PLAYER_PSBO_MAX_VALUE = 8191          # PSBO is a 13-bit field, narrower than PVSB
 
 
+PVSB_NOTE = ("PVSB is not read by the game (its BON column reads PSBO), but some mods and patches keep their own values there. "
+             "Saving a contract here replaces PVSB with the bonus total.")
+
+
 def contract_totals(salaries, bonuses, current_year):
     """The contract fields the game keeps beside the yearly PSA/PSB values, from the 7 salaries and 7 bonuses and the index of the current year: PCSA the current year's salary plus bonus, PTSA the
     whole contract, PVSB and PSBO the total of the bonuses (each clamped to its field's width). PSBO is the one the game's Evaluate Roster screen shows as BON (seen in the game 2026-11-24); it is the
@@ -2791,7 +2795,7 @@ class SignFreeAgentDialog(tk.Toplevel):
         # 640 tall used to clip the Sign Player/Close buttons below the
         # visible window (confirmed by actually opening it) - 720 was
         # verified to show the full contract grid + buttons with no resize.
-        self.geometry("640x720")
+        self.geometry("640x730")
         self.minsize(600, 640)
         self.resizable(True, True)
         self.parent = parent
@@ -2875,6 +2879,7 @@ class SignFreeAgentDialog(tk.Toplevel):
 
         self.lbl_total = ttk.Label(contract, text="", foreground="gray")
         self.lbl_total.pack(anchor="w", padx=10, pady=(0, 6))
+        ttk.Label(contract, text=PVSB_NOTE, foreground="gray", wraplength=580, justify="left").pack(anchor="w", padx=10, pady=(0, 4))
 
         bottom = ttk.Frame(self)
         bottom.pack(fill="x", padx=12, pady=(0, 10))
@@ -3304,6 +3309,7 @@ class PlayerContractDialog(tk.Toplevel):
         min_btns.pack(fill="x", padx=12, pady=(0, 4))
         ttk.Button(min_btns, text="Set All Salary Min", command=self._set_salary_min).pack(side="left")
         ttk.Button(min_btns, text="Set All Bonus Min", command=self._set_bonus_min).pack(side="left", padx=(8, 0))
+        ttk.Label(self, text=PVSB_NOTE, foreground="gray", wraplength=420, justify="left").pack(anchor="w", padx=12, pady=(2, 0))
 
         bottom = ttk.Frame(self)
         bottom.pack(fill="x", padx=12, pady=(8, 12), side="bottom")
