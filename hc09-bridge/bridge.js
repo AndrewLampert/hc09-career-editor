@@ -522,6 +522,8 @@ function extractEntry(source, index) {
         });
         parser.on('error', reject);
         parser.on('end', () => { if (!resolved) reject(new Error(`entry index ${index} not found`)); });
+        // An entry past the last one: the parser can close without ever emitting 'end', and the unsettled promise let node exit with success and no output.
+        parser.on('close', () => { if (!resolved) reject(new Error(`entry index ${index} not found`)); });
         if (Buffer.isBuffer(source)) {
             const s = new Readable();
             s._read = () => {};
@@ -587,12 +589,20 @@ function readToc(source) {
 // have to touch the multi-GB file again.
 async function cmdPortraitExtractArchive(args) {
     const astPath = args.ast;
-    const topIndex = parseInt(args['top-index'], 10);
+    let topIndex = parseInt(args['top-index'], 10);
     const outPath = args.out;
 
+    // The entry's id (a hash of its file name) is the same in every copy of the game, its number is not (the Xbox 360 game and modded files number the entries differently): look the id up first.
+    const wanted = args['entry-id'];
+    const toc = await readToc(astPath);
+    const hit = wanted ? toc.find((t) => t._id && Buffer.from(t._id).toString('hex') === wanted) : null;
+    if (hit) topIndex = hit.index;
+    if (!toc.some((t) => t.index === topIndex)) {
+        throw new Error(`this file has no portrait archive (no entry ${topIndex}): is it Head Coach 09's qkl_fe2ig.ast?`);
+    }
     const raw = await extractEntry(astPath, topIndex);
     if (raw.slice(0, 8).toString('latin1') !== 'BGFA1.05') {
-        throw new Error(`entry ${topIndex} doesn't look like a nested BGFA archive (bad magic)`);
+        throw new Error(`entry ${topIndex} doesn't look like a nested BGFA archive (bad magic): this file has no portrait archive where the editor looks (is it Head Coach 09's qkl_fe2ig.ast?)`);
     }
     fs.writeFileSync(outPath, raw);
     console.log(JSON.stringify({ bytes: raw.length, out: outPath }));
@@ -2077,7 +2087,7 @@ async function main() {
             console.error('  node bridge.js export --db <path> --out <dir> [--tables PLAY,DRPK,...]');
             console.error('  node bridge.js import --db <path> --in <dir> [--out <path>] [--tables PLAY,DRPK,...] [--allow-append PGPL,...] [--allow-shrink PGPL,...]');
             console.error('  node bridge.js verify-db --db <path>');
-            console.error('  node bridge.js portrait-extract-archive --ast <path> --top-index <N> --out <path>');
+            console.error('  node bridge.js portrait-extract-archive --ast <path> [--entry-id <hex>] --top-index <N> --out <path>');
             console.error('  node bridge.js portrait-lookup --archive <path> --shortid <N> --out <path>');
             console.error('  node bridge.js portrait-list --archive <path>');
             console.error('  node bridge.js shipped-table-export --ast <qkl_boot.ast> [--top-index <N>] [--require-fields A,B] [--require-rows] (--table <NAME> --out <csv> | --tables A,B --out-dir <dir>)');

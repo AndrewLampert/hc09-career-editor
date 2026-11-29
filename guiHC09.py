@@ -23,6 +23,7 @@ Run:
 
 import csv
 import math
+import io
 import os
 import re
 from collections import Counter, defaultdict
@@ -68,6 +69,11 @@ try:
     import hc09_injuries as INJ
 except ImportError:                  # without it only the Injuries window is missing
     INJ = None
+
+try:
+    import hc09_textures as TEX
+except ImportError:                  # without it only the Xbox 360 portraits (XPR2 textures) are missing
+    TEX = None
 
 try:
     import hc09_draftclass as DC
@@ -484,6 +490,10 @@ PLAYER_PCSA_MAX_VALUE = 16383
 PLAYER_PTSA_MAX_VALUE = 65535
 PLAYER_PVSB_MAX_VALUE = 16383
 PLAYER_PSBO_MAX_VALUE = 8191          # PSBO is a 13-bit field, narrower than PVSB
+
+
+PVSB_NOTE = ("PVSB is not read by the game (its BON column reads PSBO), but some mods and patches keep their own values there. "
+             "Saving a contract here replaces PVSB with the bonus total.")
 
 
 def contract_totals(salaries, bonuses, current_year):
@@ -2796,7 +2806,7 @@ class SignFreeAgentDialog(tk.Toplevel):
         # 640 tall used to clip the Sign Player/Close buttons below the
         # visible window (confirmed by actually opening it) - 720 was
         # verified to show the full contract grid + buttons with no resize.
-        self.geometry("640x720")
+        self.geometry("640x730")
         self.minsize(600, 640)
         self.resizable(True, True)
         self.parent = parent
@@ -2880,6 +2890,7 @@ class SignFreeAgentDialog(tk.Toplevel):
 
         self.lbl_total = ttk.Label(contract, text="", foreground="gray")
         self.lbl_total.pack(anchor="w", padx=10, pady=(0, 6))
+        ttk.Label(contract, text=PVSB_NOTE, foreground="gray", wraplength=580, justify="left").pack(anchor="w", padx=10, pady=(0, 4))
 
         bottom = ttk.Frame(self)
         bottom.pack(fill="x", padx=12, pady=(0, 10))
@@ -3188,7 +3199,12 @@ def save_ui_prefs(prefs):
 # nested archive of ~3580 player headshots keyed by shortId, which PSXP
 # equals directly. Coach portraits (entry 1775) use the same mechanism but
 # the coach-side ID field hasn't been independently confirmed yet.
+# The numbers are the PS3 game's: other copies (the Xbox 360 game, 1826 and
+# 1824; modded files) keep the same entry ids, so the entry is looked up by
+# its id and the number is only the fallback. Xbox portraits are XPR2
+# textures (hc09_textures turns them into DDS).
 PORTRAIT_TOP_INDEX = {"player": 1777, "coach": 1775}
+PORTRAIT_ENTRY_ID = {"player": "804f8b0829a5ac9a", "coach": "67d0c2631514f166"}
 PORTRAIT_CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".hc09_portrait_cache")
 _PORTRAIT_EXTRACT_LOCK = threading.Lock()
 
@@ -3206,7 +3222,7 @@ def ensure_portrait_archive(model, ast_path, kind, cache_path):
             os.remove(part)                                 # what a stopped run left behind
         except OSError:
             pass
-        model.run_bridge(["portrait-extract-archive", "--ast", ast_path, "--top-index", str(PORTRAIT_TOP_INDEX[kind]), "--out", part])
+        model.run_bridge(["portrait-extract-archive", "--ast", ast_path, "--entry-id", PORTRAIT_ENTRY_ID[kind], "--top-index", str(PORTRAIT_TOP_INDEX[kind]), "--out", part])
         if not os.path.isfile(part) or os.path.getsize(part) == 0:
             raise RuntimeError("The portrait archive could not be read out of the game files.")
         os.replace(part, cache_path)
@@ -3309,6 +3325,7 @@ class PlayerContractDialog(tk.Toplevel):
         min_btns.pack(fill="x", padx=12, pady=(0, 4))
         ttk.Button(min_btns, text="Set All Salary Min", command=self._set_salary_min).pack(side="left")
         ttk.Button(min_btns, text="Set All Bonus Min", command=self._set_bonus_min).pack(side="left", padx=(8, 0))
+        ttk.Label(self, text=PVSB_NOTE, foreground="gray", wraplength=420, justify="left").pack(anchor="w", padx=12, pady=(2, 0))
 
         bottom = ttk.Frame(self)
         bottom.pack(fill="x", padx=12, pady=(8, 12), side="bottom")
@@ -3825,7 +3842,8 @@ class AssignPortraitDialog(tk.Toplevel):
             start_idx = shortids.index(current) if current in shortids else 0
             self._later(lambda: self._on_index_loaded(shortids, start_idx))
         except Exception as e:
-            self._later(lambda: self.lbl_status.configure(text=f"Couldn't load portrait archive: {e}"))
+            why = plain_bridge_error(e)
+            self._later(lambda: self.lbl_status.configure(text=f"Couldn't load portrait archive: {why}"))
 
     def _later(self, fn):
         """Run fn on the window's thread, but only if the window is still there (a result that arrives after Cancel must not touch destroyed widgets)."""
@@ -3877,7 +3895,7 @@ class AssignPortraitDialog(tk.Toplevel):
                 error = None
             except Exception as e:
                 pil_image = None
-                error = str(e)
+                error = plain_bridge_error(e)
             self._later(lambda: self._on_loaded(req_id, pil_image, error))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -9112,7 +9130,7 @@ class DefenseDialog(WriteGuard, tk.Toplevel):
 class DraftClassDialog(WriteGuard, tk.Toplevel):
     """Change a draft class: the game keeps its library of draft classes in four tables of its own file (DPL1 to DPL4 of qkl_boot.ast, 16 classes of about 350 players each; class 1 is the same copy in
     all four). Pick a class, change the ratings of all its players (a rating and its maximum move together) by a number or to the average of other players, see what that does to each position, and
-    write it into the game's file. Only careers made afterwards see it. The first time, the changed file entry is backed up (Documents\\hc09-game-file-backup) and Put the draft classes back restores
+    write it into the game's file. A class already inside a save does not change; a class a career has not loaded yet is read from the game files when it is loaded. The first time, the changed file entry is backed up (Documents\\hc09-game-file-backup) and Put the draft classes back restores
     it. All the planning is in hc09_draftclass.py."""
 
     def __init__(self, app, boot, rows, veterans=(), career_class=None):
@@ -9133,10 +9151,10 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
         ttk.Label(self, text="Change a draft class", font=("", 12, "bold"), padding=(14, 12, 14, 2)).pack(anchor="w")
         ttk.Label(self, wraplength=900, justify="left", padding=(14, 0, 14, 6),
                   text="The game keeps its draft classes in its own file: 61 classes of about 350 players. Pick a class, change the ratings of all its players (a rating and its maximum move together, "
-                       "nothing goes below 0 or above 99) and write it into the game's file. Only careers made AFTER the change see it: a class that is already inside a save stays as it was. "
-                       "A career moves on to a later class as it goes (read from the game's code); the class your open career holds now is marked in the list. In an in-game test a new career started with "
+                       "nothing goes below 0 or above 99) and write it into the game's file. A class that is already inside a save stays as it was; a class a career has not loaded yet (a new career's first class, or an existing career's next one when its regular season starts) is read from the game files when it is loaded, so it shows the edit. "
+                       "A career moves on to the next class of its tier when the regular season starts (seen in the game); the class your open career holds now is marked in the list. In an in-game test a new career started with "
                        "class 1 (the same copy in all four tables, all four are changed) and the change reached its 350 players exactly; the Bills and Raiders careers hold class 19 of the second table, "
-                       "so which class a new career starts with is not fixed and the rule is not known. Only class 1 was tried in the game, not the classes a career gets later. About 50 players of a class "
+                       "so which class a new career starts with is not fixed and the rule is not known. In the game an edit showed in the first class (class 1) and in the next year's class (class 2, loaded when the regular season starts); later classes follow the same rule but were not run. About 50 players of a class "
                        "become free agents when the game loads it, and the game changes ratings again over the seasons. Close RPCS3 first. The first time, the changed file entry is saved in "
                        "Documents\\hc09-game-file-backup, and Put the draft classes back restores it. The Put the game files back buttons of the play windows restore that file entry too (it also holds the "
                        "playbooks' own play names), so they undo a draft class change; and while plays added with Add a play are in the game files the draft classes cannot be changed.").pack(anchor="w")
@@ -9311,8 +9329,8 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
         edits = DC.all_edits(plan)
         if not messagebox.askyesno("Change a draft class", f"Change {plan['players']} players of {DC.class_label(table, dfcl)} in the game files?\n\n{plan['values']} values change"
                                    f"{' in each of ' + str(len(plan['tables'])) + ' copies' if len(plan['tables']) > 1 else ''}. This writes into qkl_boot.ast of your game. The first time, the changed "
-                                   "file entry is saved in Documents\\hc09-game-file-backup, and Put the draft classes back restores it.\n\nOnly careers made after this see the change; a class that "
-                                   "is already in a save stays as it is. In the game only class 1 was tried.", parent=self):
+                                   "file entry is saved in Documents\\hc09-game-file-backup, and Put the draft classes back restores it.\n\nA class that is already in a save stays as it is; a class a career has not loaded yet shows the change when it is loaded. "
+                                   "In the game the first class and the next year's class showed an edit; later classes were not run.", parent=self):
             return
         boot = archives[0]
 
@@ -9324,7 +9342,7 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
             self.rows = rows
             self._refs = {}
             self.lbl_result.configure(text=f"Done: {n} player row{'s' if n != 1 else ''} written. Make a new career to see the class; Put the draft classes back restores the file.")
-            messagebox.showinfo("Change a draft class", "Done. Only careers made from now on get the changed class.\n\nPut the draft classes back (this window) restores the file as it was.", parent=self)
+            messagebox.showinfo("Change a draft class", "Done. A career gets the changed class when it loads it (a new career's first class, or an existing career's next class); a class already in a save stays as it is.\n\nPut the draft classes back (this window) restores the file as it was.", parent=self)
             self._recompute()
 
         self._start_write("Changing the draft classes...", work, done, "Change a draft class")
@@ -12456,7 +12474,7 @@ class App(tk.Tk):
                 pil_image = self._load_portrait_image(kind, shortid)
             except Exception as e:
                 pil_image = None
-                error = str(e)
+                error = plain_bridge_error(e)
             else:
                 error = None
             call_later_if_alive(self, lambda: self._on_portrait_loaded(kind, req_id, pil_image, error))
@@ -12479,7 +12497,11 @@ class App(tk.Tk):
             ])
             if not result.get("found"):
                 return None
-            return Image.open(dds_path).convert("RGBA")
+            with open(dds_path, "rb") as f:
+                raw = f.read()
+            if TEX is not None:
+                raw = TEX.portrait_dds(raw)                # the Xbox 360 game's XPR2 textures become DDS
+            return Image.open(io.BytesIO(raw)).convert("RGBA")
         finally:
             try:
                 os.remove(dds_path)
