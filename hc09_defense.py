@@ -137,6 +137,17 @@ class Catalog:
         out.sort(key=lambda t: (-t[2], t[1]))
         return out
 
+    def all_options(self):
+        """[(group key, words, times a stock defender of any position has it)]: every assignment the game has a step list for, deep zones first, then flats, curl-flats, hooks, man, spy, blitz
+        and rush. For the defenders the game does not give them to (a safety in a deep outer third, a corner in a deep half): the coverage shells coaches call (Cover 6, Cover 9 ...) need them."""
+        order = {k: i for i, k in enumerate(("deep", "flat", "curl_flat", "hook", "man", "spy", "blitz", "rush"))}
+        totals = collections.Counter()
+        for counts in self.class_uses.values():
+            totals.update(counts)
+        keys = [k for k in self.members if k[0] in order]
+        keys.sort(key=lambda k: (order[k[0]], k[1] if isinstance(k[1], int) else 0))
+        return [(k, group_words(k), totals.get(k, 0)) for k in keys]
+
     def group_of_slot(self, plyl, poso):
         row = self.lib.slot_rows[plyl][poso]
         return self.assignment[row["psal"]]

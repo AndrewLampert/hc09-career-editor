@@ -13,6 +13,7 @@ This module only plans: it reads the exported rows (dicts of text, as the bridge
 A rating is edited together with its maximum (PSPD with PSDX): both move by the same amount, stay inside 0 to 99, and the maximum never falls below the rating.
 """
 import math
+import random
 
 TIERS = ("DPL1", "DPL2", "DPL3", "DPL4")
 RATING_MIN, RATING_MAX = 0, 99
@@ -155,15 +156,27 @@ def suggest_deltas(rows, dfcl, reference, ratings=None):
     return out
 
 
-def _delta_for(deltas, rating, pos):
+def random_deltas(ratings, spread, seed):
+    """{rating: change for each player} for plan(): every player gets their own random change from -spread to +spread for every rating (the same for the same player and seed, so the four
+    copies of class 1 stay the same copy, and a preview and the write agree)."""
+    spread = abs(int(spread))
+
+    def for_rating(rating):
+        return lambda pgid, _pos: random.Random(f"{seed}:{pgid}:{rating}").randint(-spread, spread)
+    return {rating: for_rating(rating) for rating in ratings}
+
+
+def _delta_for(deltas, rating, pos, pgid=None):
     spec = deltas.get(rating, 0)
+    if callable(spec):
+        return int(spec(pgid, pos))
     if isinstance(spec, dict):
         return int(spec.get(pos, 0))
     return int(spec)
 
 
 def plan(rows_by_table, dfcl, deltas):
-    """What changing the class by `deltas` does. deltas: {rating: whole number for every position, or {PPOS: whole number}}.
+    """What changing the class by `deltas` does. deltas: {rating: whole number for every position, {PPOS: whole number}, or a function (PGID, PPOS) -> whole number (random_deltas)}.
 
     Returns {"dfcl", "tables", "edits": {table: [bridge edit]}, "players": players changed (in one copy), "values": values changed (in one copy), "ratings": [per rating: {"rating", "label",
     "lines": [per position: {"ppos", "name", "players", "old_mean", "new_mean", "changed", "clamped"}]}]}.
@@ -185,7 +198,7 @@ def plan(rows_by_table, dfcl, deltas):
                 continue
             expect, new = {}, {}
             for rating in deltas:
-                d = _delta_for(deltas, rating, pos)
+                d = _delta_for(deltas, rating, pos, pgid)
                 base, mx = to_int(r.get(rating)), to_int(r.get(RATING_MAX_FIELD[rating]))
                 if base is None or mx is None:
                     continue

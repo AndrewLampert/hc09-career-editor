@@ -352,7 +352,7 @@ Unnamed: `DCLK`
 ### INJY - Injuries
 `PGID` Player ID, `TGID` Team ID, `INJL` Injury Length, `INIR` Injured Reserve, `INJT` Injury Type.
 
-Unnamed: `IJSK`, `INJR`, `INTT`, `RHBU`, `ITUt`
+Unnamed here: `IJSK`, `INJR`, `INTT`, `RHBU`, `ITUt` (the game's names: `IJSK` injury status known, `INTT` injury notify time, `RHBU` rehab used, `ITUt` injury TU). `INJT` is the number `ENUV` of the game's table `EINJ`, whose `ENDN` is the injury's name. The **Injuries...** button (`hc09_injuries.py`) lists the injured of the open career, sets an injury's length (`INJL`), heals (the `INJY` row removed, `PIRE` and `PWIN` cleared, the body-part health `PHDC PLAC PRAC PLLC PRLc PTRC` put back to its maximum) and clears the marks some careers keep on players with no `INJY` row (`PIRE` 7 or `PWIN` above 0: 14 and 23 in two careers read). Checked on a copy of a career; not tried in the game.
 
 ### DRPP - Draft
 `PGID` Player ID, `TGID` Team ID, `PDRO` Draft Round, `PDPI` Round Pick, `DPNM` Overall Pick.

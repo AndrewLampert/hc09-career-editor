@@ -107,6 +107,26 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(t, {"ast": "a.ast", "index": 46, "start": 5, "size": 9, "edits": [{"table": "DPL2"}]})
 
 
+class RandomTests(unittest.TestCase):
+    def test_each_player_gets_their_own_change_within_the_spread_the_same_every_time(self):
+        tables = {"DPL2": [row(i, 19, 3, 50, 60) for i in range(1, 201)]}
+        first = dc.plan(tables, 19, dc.random_deltas(["PSPD"], 7, seed=3))
+        again = dc.plan(tables, 19, dc.random_deltas(["PSPD"], 7, seed=3))
+        other = dc.plan(tables, 19, dc.random_deltas(["PSPD"], 7, seed=4))
+        self.assertEqual(first["edits"], again["edits"])
+        self.assertNotEqual(first["edits"], other["edits"])
+        changes = [e["set"]["PSPD"] - 50 for e in first["edits"]["DPL2"]]
+        self.assertTrue(all(-7 <= c <= 7 for c in changes))
+        self.assertGreater(len(set(changes)), 8)                      # not the same number for everyone
+        self.assertTrue(all(e["set"]["PSDX"] - 60 == e["set"]["PSPD"] - 50 for e in first["edits"]["DPL2"]))
+
+    def test_the_four_copies_of_class_one_stay_the_same_copy(self):
+        tables = {t: [row(i, 1, 3, 50, 60) for i in range(1, 30)] for t in dc.TIERS}
+        p = dc.plan(tables, 1, dc.random_deltas(["PSPD"], 10, seed=9))
+        sets = [[(e["match"]["PGID"], e["set"]) for e in p["edits"][t]] for t in dc.TIERS]
+        self.assertTrue(sets[0] and all(s == sets[0] for s in sets))
+
+
 class ReferenceTests(unittest.TestCase):
     def test_means_per_position(self):
         rows = [row(1, 19, 3, 80, 90), row(2, 19, 3, 70, 90), row(3, 19, 0, 50, 60), row(4, 19, 0, "", "")]
