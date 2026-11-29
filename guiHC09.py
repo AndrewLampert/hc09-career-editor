@@ -5216,7 +5216,7 @@ def backup_save(db_path):
     return bak
 
 
-def write_tables_in_save(model, db_path, out_dir, tables, allow_append=(), allow_shrink=(), backup=True, wrote="the tables", after="the tables"):
+def write_tables_in_save(model, db_path, out_dir, tables, allow_append=(), allow_shrink=(), backup=True, wrote="the tables", after="the tables", moved=()):
     """Import the CSV files of out_dir into a save, check the answer and the structure of the result, and put the copy made first back if anything is wrong: the one sequence the writers of
     links, CPU rows and play names use. `wrote` and `after` complete the error messages ('did not write <wrote>', 'does not check out after <after> were written'). Raises RuntimeError."""
     bak = backup_save(db_path) if backup else None
@@ -5227,9 +5227,20 @@ def write_tables_in_save(model, db_path, out_dir, tables, allow_append=(), allow
         args += ["--allow-shrink", ",".join(allow_shrink)]
     try:
         res = model.run_bridge(args)
-        bad = [r for r in res.get("results", []) if r.get("status") != "ok" or r.get("warnings")]
+        # `moved`: tables whose rows were taken out of the middle, so the others moved up (the bridge warns about a record at another position): their warnings are expected, and the table is read
+        # back and compared row for row below instead.
+        bad = [r for r in res.get("results", []) if r.get("status") != "ok" or (r.get("warnings") and r.get("table") not in moved)]
         if bad:
             raise RuntimeError(f"The bridge did not write {wrote}: " + str(bad)[:300])
+        for table in moved:
+            back = tempfile.mkdtemp(prefix="hc09_moved_")
+            try:
+                model.run_bridge(["export", "--db", db_path, "--out", back, "--tables", table])
+                name = table.lower() + ".csv"
+                if read_csv_dicts(os.path.join(back, name)) != read_csv_dicts(os.path.join(out_dir, name)):
+                    raise RuntimeError(f"The save does not hold {wrote} as written (table {table} reads back differently).")
+            finally:
+                shutil.rmtree(back, ignore_errors=True)
         check = model.run_bridge(["verify-db", "--db", db_path])
         if not check.get("ok"):
             raise RuntimeError(f"The save does not check out after {after} were written: " + str(check)[:300])
@@ -16393,7 +16404,7 @@ class App(tk.Tk):
                 changed.append(table)
                 if table == "INJY" and len(rows) < len(data["injy"][1]):
                     shrink.append(table)
-            write_tables_in_save(self.model, db_path, tmp, changed, allow_shrink=shrink, wrote="the injury changes", after="the injuries")
+            write_tables_in_save(self.model, db_path, tmp, changed, allow_shrink=shrink, wrote="the injury changes", after="the injuries", moved=shrink)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
