@@ -65,6 +65,11 @@ except ImportError:                  # without it only renaming the default play
     PN = None
 
 try:
+    import hc09_injuries as INJ
+except ImportError:                  # without it only the Injuries window is missing
+    INJ = None
+
+try:
     import hc09_draftclass as DC
 except ImportError:                  # without it only the Change a draft class window is missing
     DC = None
@@ -9327,6 +9332,153 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
                        "Documents\\hc09-game-file-backup.", work, done)
 
 
+class InjuryDialog(tk.Toplevel):
+    """The injuries of the open career: who is hurt, with what and for how long; heal players, set an injury's length, and clear marks left on players who have no injury any more. Each change
+    is written straight into the save (a copy is made first) and the save is read again. The work is in hc09_injuries.py."""
+
+    def __init__(self, app, data):
+        super().__init__(app)
+        p = getattr(app, "_ui_palette", None)
+        if p:
+            self.configure(background=p["bg"])
+        self.title("Injuries")
+        self.transient(app)
+        make_modal(self)
+        self.geometry(f"940x{min(640, self.winfo_screenheight() - 90)}")
+        self.app = app
+        ttk.Label(self, text="Injuries", font=("", 12, "bold"), padding=(14, 12, 14, 2)).pack(anchor="w")
+        ttk.Label(self, wraplength=900, justify="left", padding=(14, 0, 14, 6),
+                  text="The players the open career lists as injured. Healing takes the injury out, clears the marks on the player and puts his body-part health back to full; setting the length changes "
+                       "how long it lasts. Every change is written into the save at once (a copy is made first). Not tried in the game yet.").pack(anchor="w")
+        top = ttk.Frame(self)
+        top.pack(fill="x", padx=14, pady=(0, 4))
+        ttk.Label(top, text="Team:").pack(side="left")
+        self.team_var = tk.StringVar(value="All teams")
+        self.cmb_team = ttk.Combobox(top, state="readonly", width=28, textvariable=self.team_var)
+        self.cmb_team.pack(side="left", padx=6)
+        self.cmb_team.bind("<<ComboboxSelected>>", lambda e: self._fill())
+        self.lbl_count = ttk.Label(top, foreground="gray")
+        self.lbl_count.pack(side="left", padx=8)
+        bottom = ttk.Frame(self)
+        bottom.pack(side="bottom", fill="x", padx=14, pady=(4, 12))
+        ttk.Button(bottom, text="Close", command=self.destroy).pack(side="right")
+        self.btn_heal = ttk.Button(bottom, text="Heal selected", style="Accent.TButton", command=lambda: self._heal(self._selected()))
+        self.btn_heal.pack(side="left")
+        ttk.Button(bottom, text="Heal all shown", command=lambda: self._heal([e["pgid"] for e in self._shown()])).pack(side="left", padx=(8, 0))
+        ttk.Label(bottom, text="Length (weeks):").pack(side="left", padx=(20, 4))
+        self.weeks_var = tk.StringVar(value="1")
+        ttk.Spinbox(bottom, from_=1, to=INJ.MAX_WEEKS, width=4, textvariable=self.weeks_var).pack(side="left")
+        ttk.Button(bottom, text="Set for selected", command=self._set_length).pack(side="left", padx=(8, 0))
+        stale = ttk.Frame(self)
+        stale.pack(side="bottom", fill="x", padx=14)
+        self.lbl_stale = ttk.Label(stale, wraplength=700, justify="left")
+        self.lbl_stale.pack(side="left")
+        self.btn_stale = ttk.Button(stale, text="Clear leftover marks", command=self._clear_stale)
+        self.btn_stale.pack(side="right")
+        frame = ttk.Frame(self)
+        frame.pack(fill="both", expand=True, padx=14, pady=(0, 4))
+        cols = ("team", "player", "pos", "injury", "length", "weeks", "ir")
+        self.tree = ttk.Treeview(frame, columns=cols, show="headings", selectmode="extended")
+        for c, (text, width) in zip(cols, (("Team", 150), ("Player", 180), ("Pos", 50), ("Injury", 250), ("Length", 70), ("Weeks hurt", 80), ("IR", 40))):
+            self.tree.heading(c, text=text)
+            self.tree.column(c, width=width, anchor="w" if c in ("team", "player", "injury", "pos") else "e", stretch=(c == "injury"))
+        ys = ttk.Scrollbar(frame, orient="vertical", command=self.tree.yview)
+        self.tree.configure(yscrollcommand=ys.set)
+        self.tree.pack(side="left", fill="both", expand=True)
+        ys.pack(side="right", fill="y")
+        self.bind("<Escape>", lambda e: self.destroy())
+        self.set_data(data)
+
+    def set_data(self, data):
+        """data: {"injy": (headers, rows), "play": (headers, rows), "names": {type: name}}."""
+        self.data = data
+        self.entries = INJ.injured(data["injy"][1], data["play"][1], data["names"])
+        teams = sorted({TEAM_NAMES.get(e["tgid"], e["tgid"]) for e in self.entries})
+        self.cmb_team.configure(values=["All teams"] + teams)
+        if self.team_var.get() not in teams:
+            self.team_var.set("All teams")
+        left = INJ.leftovers(data["injy"][1], data["play"][1])
+        self.lbl_stale.configure(text=f"{len(left)} player(s) are still marked hurt without an injury (leftover marks)." if left else "No leftover injury marks.")
+        self.btn_stale.configure(state="normal" if left else "disabled")
+        self._fill()
+
+    def _shown(self):
+        team = self.team_var.get()
+        return [e for e in self.entries if team == "All teams" or TEAM_NAMES.get(e["tgid"], e["tgid"]) == team]
+
+    def _fill(self):
+        self.tree.delete(*self.tree.get_children())
+        shown = sorted(self._shown(), key=lambda e: (TEAM_NAMES.get(e["tgid"], e["tgid"]), e["name"]))
+        for e in shown:
+            self.tree.insert("", "end", iid=e["pgid"], values=(TEAM_NAMES.get(e["tgid"], e["tgid"]), e["name"], POSITIONS.get(str(e["position"]), ""), e["injury"],
+                                                           "" if e["length"] is None else e["length"], e["weeks"], "yes" if e["ir"] else ""))
+        note = "" if self.data["names"] else " (injury names need the game files)"
+        self.lbl_count.configure(text=f"{len(shown)} injured{note}")
+
+    def _selected(self):
+        return list(self.tree.selection())
+
+    def _heal(self, pgids):
+        if not pgids:
+            messagebox.showinfo("Injuries", "Select the players first.", parent=self)
+            return
+        if not self._ok_to_write(f"Heal {len(pgids)} player(s)? Their injury is removed, their marks cleared and their body-part health put back to full. A copy of the save is made first. Not tried in the game yet."):
+            return
+        injy, play, healed = INJ.heal(self.data["injy"][1], self.data["play"][1], pgids)
+        self._write(injy, play, f"{healed} player(s) healed.")
+
+    def _set_length(self):
+        pgids = self._selected()
+        if not pgids:
+            messagebox.showinfo("Injuries", "Select the players first.", parent=self)
+            return
+        try:
+            injy, changed = INJ.set_length(self.data["injy"][1], pgids, int(self.weeks_var.get()))
+        except ValueError as e:
+            messagebox.showerror("Injuries", str(e), parent=self)
+            return
+        if not changed:
+            messagebox.showinfo("Injuries", "Those injuries already have that length.", parent=self)
+            return
+        if not self._ok_to_write(f"Set the length of {changed} injury(ies) to {self.weeks_var.get()} week(s)? A copy of the save is made first. Not tried in the game yet."):
+            return
+        self._write(injy, None, f"{changed} injury length(s) changed.")
+
+    def _clear_stale(self):
+        play, cleared = INJ.clear_leftovers(self.data["injy"][1], self.data["play"][1])
+        if not cleared or not self._ok_to_write(f"Clear the leftover injury marks of {cleared} player(s)? A copy of the save is made first. Not tried in the game yet."):
+            return
+        self._write(None, play, f"Leftover marks cleared on {cleared} player(s).")
+
+    def _ok_to_write(self, question):
+        app = self.app
+        if app._rpcs3_running():
+            messagebox.showerror("Injuries", "RPCS3, Xenia or HC09 for PC is running. Close it first, then try again.", parent=self)
+            return False
+        if getattr(app, "dirty", False):
+            messagebox.showerror("Injuries", "The open career has unsaved changes. Save it first, then try again.", parent=self)
+            return False
+        return messagebox.askyesno("Injuries", question, parent=self)
+
+    def _write(self, injy, play, done_text):
+        app = self.app
+        db = app.model.db_path
+        data = self.data
+
+        def work():
+            app.injury_write(db, data, injy, play)
+            return app.injury_read(db, None, names=data["names"])
+
+        def done(fresh):
+            app.model.load_all_from_db(db)
+            app._on_load_db_path_success(db)
+            if self.winfo_exists():
+                self.set_data(fresh)
+                messagebox.showinfo("Injuries", done_text, parent=self)
+
+        app.run_in_thread_with_busy("Writing the injuries...", work, done, error_title="Injuries")
+
+
 class RenamePlaybooksDialog(WriteGuard, tk.Toplevel):
     """Rename playbooks: the game's default playbooks (89: 46 offense, 43 defense) listed with their names; give any of them a new name (21 characters), then write the names into the game's own file
     (qkl_boot.ast, table PLAB). The first time, the changed file entry is backed up and Put the names back restores it. The Playbooks tab shows the new names after a refresh."""
@@ -12965,6 +13117,7 @@ class App(tk.Tk):
         ttk.Button(tools, text="Sign Free Agent...", command=self.on_open_sign_free_agent).pack(side="left", padx=(8, 0))
         ttk.Button(tools, text="Player Type Fit...", command=self.on_open_player_type_fit).pack(side="left", padx=(8, 0))
         ttk.Button(tools, text="Game reference...", command=self.on_open_game_reference).pack(side="left", padx=(8, 0))
+        ttk.Button(tools, text="Injuries...", command=self.on_open_injuries).pack(side="left", padx=(8, 0))
 
         self.lbl_status = ttk.Label(tools, text="Load a save to begin (Saves... lists the ones found).", style="Status.TLabel", width=40, anchor="w")
         self.lbl_status.pack(side="left", fill="x", expand=True, padx=14)
@@ -16206,6 +16359,61 @@ class App(tk.Tk):
         res = apply_personnel_targets(self.model, [PN.restore_target_for(entry)], self._personnel_backup_dir(), mode="restore")
         self._forget_playbook_names()
         return any(r.get("restored") for r in res.get("results", [])), self.playbook_rows_for_rename(boot_ast)[0]
+
+    # ---- Injuries (table INJY of a career, see hc09_injuries.py)
+    def injury_read(self, db_path, boot_ast, names=None):
+        """{"injy": (headers, rows), "play": (headers, rows), "names": {injury type: name}} of a career. The names come from the game files (table EINJ) when boot_ast is given. Worker thread."""
+        tables = self._export_tables(db_path, ["INJY", "PLAY"])
+        if names is None:
+            names = {}
+            if boot_ast:
+                tmp = tempfile.mkdtemp(prefix="hc09_einj_")
+                try:
+                    self.model.run_bridge(["shipped-table-export", "--ast", boot_ast, "--tables", "EINJ", "--out-dir", tmp])
+                    names = INJ.injury_names(read_csv_dicts(os.path.join(tmp, "einj.csv")))
+                except Exception:
+                    names = {}                      # the types are shown by number then
+                finally:
+                    shutil.rmtree(tmp, ignore_errors=True)
+        return {"injy": tables["INJY"], "play": tables["PLAY"], "names": names}
+
+    def injury_write(self, db_path, data, injy=None, play=None):
+        """Write the changed INJY and / or PLAY rows into the career (a copy is made first; the file is checked afterwards and put back if anything is wrong). Worker thread."""
+        tmp = tempfile.mkdtemp(prefix="hc09_injury_")
+        try:
+            changed, shrink = [], []
+            for table, rows, headers in (("INJY", injy, data["injy"][0]), ("PLAY", play, data["play"][0])):
+                if rows is None:
+                    continue
+                with open(os.path.join(tmp, table.lower() + ".csv"), "w", newline="", encoding="utf-8") as f:
+                    w = csv.writer(f, lineterminator="\r\n")
+                    w.writerow(headers)
+                    for r in rows:
+                        w.writerow([r.get(h, "") for h in headers])
+                changed.append(table)
+                if table == "INJY" and len(rows) < len(data["injy"][1]):
+                    shrink.append(table)
+            write_tables_in_save(self.model, db_path, tmp, changed, allow_shrink=shrink, wrote="the injury changes", after="the injuries")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def on_open_injuries(self):
+        if INJ is None:
+            messagebox.showerror("Injuries", "hc09_injuries.py is missing next to the editor.")
+            return
+        db = getattr(self.model, "db_path", None)
+        if not db or "-PROFILE-" in str(db).upper():
+            messagebox.showinfo("Injuries", "Open a career save first: the injuries are in the career.")
+            return
+        boot = self._find_boot_ast("Injuries", "the injury names")
+
+        def work():
+            return self.injury_read(db, boot)
+
+        def done(data):
+            InjuryDialog(self, data)
+
+        self.run_in_thread_with_busy("Reading the injuries...", work, done, error_title="Injuries")
 
     # ---- Change a draft class (DPL1-DPL4 in qkl_boot.ast, see hc09_draftclass.py)
     def draft_class_rows(self, boot_ast):
