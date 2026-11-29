@@ -8859,7 +8859,8 @@ class DefenseDialog(WriteGuard, tk.Toplevel):
         ttk.Label(self, text=f"Change the defense of {d['play']['name']}", font=("", 12, "bold"), padding=(14, 12, 14, 2)).pack(anchor="w")
         ttk.Label(self, wraplength=1080, justify="left", padding=(14, 0, 14, 6),
                   text="Give each defender one of the assignments the game already has. For each one the editor takes the step list and the drawing the game itself uses for it, writes them into the game's "
-                       "own files for this play (or over another play of the same formation that you give up) and the game treats it as a normal play. Close RPCS3 first. The first time, each changed "
+                       "own files for this play (or over another play of the same formation that you give up) and the game treats it as a normal play. Each list shows what the game gives that position first, "
+                       "then every other assignment (marked), so a safety can take a deep outer third or a corner a deep half. Close RPCS3 first. The first time, each changed "
                        "file entry is saved in Documents\\hc09-game-file-backup, and Put the game files back restores them (the other changes made here too). Not tried in the game yet: the "
                        "diagram shows what the game draws for the assignment, and whether the game plays a defender's assignment as it is drawn is not known.").pack(anchor="w")
         form = ttk.Frame(self)
@@ -8925,6 +8926,11 @@ class DefenseDialog(WriteGuard, tk.Toplevel):
             if key == own.key:
                 continue
             texts[self._option_text(s, key, words)] = key
+        # then every other assignment the game has, for any defender (a safety in a deep outer third, a corner in a deep half ...: Cover 6 and the other shells need them), marked as unusual
+        usual = {key for key, _w, _n in cat.options(s["epos"])} | {own.key}
+        for key, words, _n in cat.all_options():
+            if key not in usual:
+                texts[self._option_text(s, key, words, foreign=True)] = key
         self.values[s["poso"]] = texts
         cmb.configure(values=list(texts))
         var.set(next(iter(texts)))
