@@ -9368,7 +9368,7 @@ class DraftClassDialog(WriteGuard, tk.Toplevel):
                        "Documents\\hc09-game-file-backup.", work, done)
 
 
-class InjuryDialog(tk.Toplevel):
+class InjuryDialog(WriteGuard, tk.Toplevel):
     """The injuries of the open career: who is hurt, with what and for how long; heal players, set an injury's length, and clear marks left on players who have no injury any more. Each change
     is written straight into the save (a copy is made first) and the save is read again. The work is in hc09_injuries.py."""
 
@@ -9488,6 +9488,9 @@ class InjuryDialog(tk.Toplevel):
 
     def _ok_to_write(self, question):
         app = self.app
+        if self._writing or getattr(app, "_game_write_running", False):          # one write at a time: two would back up, import and restore the same save at once
+            messagebox.showinfo("Injuries", "A change is still being written. Wait until it is finished, then try again.", parent=self)
+            return False
         if app._rpcs3_running():
             messagebox.showerror("Injuries", "RPCS3, Xenia or HC09 for PC is running. Close it first, then try again.", parent=self)
             return False
@@ -9512,7 +9515,7 @@ class InjuryDialog(tk.Toplevel):
                 self.set_data(fresh)
                 messagebox.showinfo("Injuries", done_text, parent=self)
 
-        app.run_in_thread_with_busy("Writing the injuries...", work, done, error_title="Injuries")
+        self._start_write("Writing the injuries...", work, done, "Injuries")        # exclusive, and the window stays open until the write is over
 
 
 class RenamePlaybooksDialog(WriteGuard, tk.Toplevel):
