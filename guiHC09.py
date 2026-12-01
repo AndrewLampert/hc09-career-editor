@@ -585,15 +585,34 @@ STAFF_SKPT_MAX_VALUE = 131071
 AGE_COL = "PAGE"
 YEARS_COL = "PYRP"
 
-# Until the regular season starts, the overall the game shows for a first-year player is a scouting grade stored in the save (table RPGR), not one worked out from the ratings: in game, a rookie
-# with every rating raised to 99 kept the same overall, and changing only the stored grade changed it. The rows of signed players are gone in week 1.
-ROOKIE_GRADE_NOTE = ("First-year player: for now the game shows a stored scouting grade as the overall, so rating changes don't show there "
+# Until the regular season starts, the overall the game shows for a first-year player is a scouting grade stored in the save (table RPGR, column POVG), not one worked out from the ratings: in game, a rookie
+# with every rating raised to 99 kept the same overall, and changing only the stored grade changed it. It is the grade in the row of the player's own team: that number was the game's for all 11 first-year
+# players of the user's team that were read (an other team's rookies are taken to work the same). The rows of signed players are gone in week 1.
+ROOKIE_GRADE_NOTE = ("First-year player: for now the game shows his stored scouting grade, {grade}, as the overall, so rating changes don't show there "
                      "(usually until week 1 of the regular season).")
 
 
+def stored_grades_from_rows(rows):
+    """{PGID: {TGID: grade}} from the rows of the save's RPGR table (a row without a whole-number POVG is left out; when a player and team have two rows the later one counts)."""
+    out = {}
+    for r in rows:
+        pgid, tgid, grade = ((r.get(k, "") or "").strip() for k in ("PGID", "TGID", "POVG"))
+        if pgid and tgid and grade.isdigit():
+            out.setdefault(pgid, {})[tgid] = int(grade)
+    return out
+
+
+def stored_grade_of(row, stored_grades):
+    """The stored scouting grade (RPGR.POVG, 0-99) the game shows as a first-year player's overall, or None: the player has years in the league, or the save holds no grade for his own team.
+    stored_grades = {PGID: {TGID: grade}} as the model reads it."""
+    if (row.get(YEARS_COL, "") or "").strip() != "0":
+        return None
+    return (stored_grades.get((row.get("PGID", "") or "").strip()) or {}).get((row.get("TGID", "") or "").strip())
+
+
 def shows_stored_grade(row, stored_grades):
-    """Is the overall the game shows for this player still the stored scouting grade? A first-year player (0 years) who has a grade row in the save (stored_grades = the PGIDs that have one)."""
-    return (row.get(YEARS_COL, "") or "").strip() == "0" and (row.get("PGID", "") or "").strip() in stored_grades
+    """Is the overall the game shows for this player still his stored scouting grade?"""
+    return stored_grade_of(row, stored_grades) is not None
 
 # -----------------------------
 # Personality (PTId, present on both PLAY and COCH with identical encoding -
@@ -1747,7 +1766,7 @@ def accuracy_text():
     a = EST_OVR_ACCURACY
     pct = lambda n: f"{100 * n / a['readings']:.0f}%"
     return (f"Against {a['readings']} overalls read from the game ({a['careers']} saved careers, every preset of every position, first-year players before week 1 left out because the game shows "
-            f"a stored scouting grade for them), it was exactly right for {pct(a['exact'])}, within 1 point for {pct(a['within_1'])}, never more than {a['max_off']} off, and missed by "
+            f"a stored scouting grade for them: the Stored grade column), it was exactly right for {pct(a['exact'])}, within 1 point for {pct(a['within_1'])}, never more than {a['max_off']} off, and missed by "
             f"{a['mean_miss']} points on average. {a['least_exact']} are the least exact.")
 
 
@@ -2011,7 +2030,7 @@ class CSVModel:
         self.pssk_headers = []       # list[str]; empty if the save has no such table
         self.pssk_path = ""
         self.pssk_stored = 0         # how many PSSK rows the save file has (rows added since need the append import)
-        self.stored_grades = set()   # PGIDs with a stored scouting grade (table RPGR). Read for the note in the Player Editor; never written back
+        self.stored_grades = {}      # {PGID: {TGID: stored scouting grade}} (table RPGR, column POVG). Read for the Player Editor's note and Player Type Fit's Stored grade column; never written back
 
         self.team_col = None
         self.max_map = {}
@@ -2084,7 +2103,7 @@ class CSVModel:
             self.run_bridge(["export", "--db", db_path, "--out", tmp_dir, "--tables", ",".join([code for code, *_ in DB_TABLE_ATTRS] + ["RPGR"])])
 
             self.db_path = db_path
-            self.stored_grades = {(r.get("PGID", "") or "").strip() for r in self.load_csv(os.path.join(tmp_dir, "rpgr.csv"))[0]}
+            self.stored_grades = stored_grades_from_rows(self.load_csv(os.path.join(tmp_dir, "rpgr.csv"))[0])
 
             for code, _rows_attr, _headers_attr, path_attr in DB_TABLE_ATTRS:
                 setattr(self, path_attr, os.path.join(tmp_dir, DB_TABLE_FILES[code]))
@@ -4067,7 +4086,9 @@ class PlayerTypeFitDialog(tk.Toplevel):
                  f"{accuracy_text()} For a player listed under another position (the 'positions that can switch' box), "
                  "Size uses the height and weight lookup of the position of the preset, while Durability still weighs the body parts "
                  "for the player's own position; whether the game does the same hasn't been checked, so read those rows as estimates. "
-                 "Saved OVR is the overall stored in the save. Team's pick is the preset that "
+                 "Saved OVR is the overall stored in the save. Stored grade is for first-year players only: until week 1 of the regular season the game shows this scouting "
+                 "grade (kept in the career) as their overall instead of one worked out from their ratings, so it can be far from Est. OVR, which is what the ratings give under the preset "
+                 "(and what he shows from week 1). Team's pick is the preset that "
                  "player's team has now. Edit weights... changes the weights this window uses, and can save them as a preset of your "
                  "own; both are kept in the editor only (the game, your saves and your game files are not touched). The "
                  "positions listed with 'include players of positions that can switch' are the ones that can really switch "
@@ -4078,8 +4099,8 @@ class PlayerTypeFitDialog(tk.Toplevel):
 
         table_frm = ttk.Frame(self)
         table_frm.pack(fill="both", expand=True, padx=12, pady=(0, 8))
-        cols = ("name", "team", "pos", "ovr", "est", "pick")
-        headers = {"name": ("Player", 190), "team": ("Team", 140), "pos": ("Pos", 55), "ovr": ("Saved OVR", 80), "est": ("Est. OVR", 75), "pick": ("Team's pick", 190)}
+        cols = ("name", "team", "pos", "ovr", "est", "stored", "pick")
+        headers = {"name": ("Player", 190), "team": ("Team", 140), "pos": ("Pos", 55), "ovr": ("Saved OVR", 80), "est": ("Est. OVR", 75), "stored": ("Stored grade", 90), "pick": ("Team's pick", 190)}
         self.tree = ttk.Treeview(table_frm, columns=cols, show="headings")
         for c in cols:
             text, width = headers[c]
@@ -4205,9 +4226,10 @@ class PlayerTypeFitDialog(tk.Toplevel):
             self._grades[str(count)] = grades
             team_id = self.model.player_team_id(r)
             pick_value = self._team_pick_value(team_id, field)
+            stored = stored_grade_of(r, self.model.stored_grades)
             self.tree.insert("", tk.END, iid=str(count), values=(
                 self.model.player_name(r), TEAM_NAMES.get(team_id, team_id), self.model.player_pos(r),
-                (r.get("POVR", "") or "").strip(), f"{est:.0f}", names.get(pick_value, "")))
+                (r.get("POVR", "") or "").strip(), f"{est:.0f}", "" if stored is None else str(stored), names.get(pick_value, "")))
             count += 1
 
         self._sort_state = {}
@@ -4224,7 +4246,8 @@ class PlayerTypeFitDialog(tk.Toplevel):
         self.lbl_grades.configure(text=(
             f"{self.tree.set(sel[0], 'name')} under this preset - Athletic {shown(g['athletic'])}, Intangibles "
             f"{shown(g['intangibles'])}, Learning {shown(g['learning'])}, Durability {shown(g['durability'])}, "
-            f"Potential {shown(g['potential'])}, Size {shown(g['size'])}, Production {shown(g['production']) if g.get('production') is not None else 'counted as 0'}."))
+            f"Potential {shown(g['potential'])}, Size {shown(g['size'])}, Production {shown(g['production']) if g.get('production') is not None else 'counted as 0'}."
+            + (f" The game shows {self.tree.set(sel[0], 'stored')} for him for now: his stored scouting grade, until week 1 of the regular season." if self.tree.set(sel[0], "stored") else "")))
 
     def _open_breakdown(self):
         """The "?" button: the weighting breakdown of the preset selected now."""
@@ -13414,7 +13437,7 @@ class App(tk.Tk):
 
         ttk.Button(right, text="Apply Motivator Boost...", command=self.on_open_motivator_dialog).pack(anchor="w", pady=(0, 6))
 
-        self.lbl_rookie_note = ttk.Label(right, text=ROOKIE_GRADE_NOTE, foreground="gray", wraplength=560, justify="left")   # shown only for a player it applies to
+        self.lbl_rookie_note = ttk.Label(right, foreground="gray", wraplength=560, justify="left")   # shown only for a player it applies to (its text names his stored grade)
         self.lbl_stats_title = ttk.Label(right, text="Stats (described only)")
         self.lbl_stats_title.pack(anchor="w")
 
@@ -15380,7 +15403,9 @@ class App(tk.Tk):
             return
         r = self.model.players[self.selected_player_index]
         headers_set = set(self.model.player_headers)
-        if shows_stored_grade(r, self.model.stored_grades):
+        stored = stored_grade_of(r, self.model.stored_grades)
+        if stored is not None:
+            self.lbl_rookie_note.configure(text=ROOKIE_GRADE_NOTE.format(grade=stored))
             self.lbl_rookie_note.pack(anchor="w", pady=(0, 4), before=self.lbl_stats_title)
 
         for base_key in STAT_META.keys():

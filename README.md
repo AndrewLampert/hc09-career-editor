@@ -84,7 +84,8 @@ export/import through HC09Editor required.
   statistics in the open save). It is an estimate: against 436 overalls read from the game's Evaluate
   Roster screen (all 21 positions, all 81 presets) it is exactly right for 80%, within 1 point for 96%
   and never more than 4 off; quarterbacks, fullbacks and halfbacks are the least exact, and
-  first-year players before week 1 are not covered (the game shows a stored scouting grade for them).
+  first-year players before week 1 are shown with the game's stored scouting grade in their own *Stored
+  grade* column (that grade is what the game shows for them, not one worked out from their ratings).
   The **?** next
   to the preset list breaks down what the selected preset weights, beside Balanced, and
   *Edit weights...* lets you change any of those weights for the editor's own estimate (for
