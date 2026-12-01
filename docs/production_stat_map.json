@@ -1,0 +1,1081 @@
+{
+ "_about": "The game's Production grade: for each statistic id (the PDGS column of the PEPW table in qkl_boot.ast) the save column, or ratio or sum of columns, that gives the player's value. TABLE.column names a column of a save table (PC.. = career, one row per player; PS.. = one season, one row per player and SEYR). A ratio uses whole-number division and counts as 0 when the divisor is 0. 'passer_rating' is the NFL passer rating worked out from the passing table. See hc09_production.py and docs/hc09_position_presets.md.",
+ "stats": {
+  "0": {
+   "scope": "career",
+   "expr": "passer_rating"
+  },
+  "1": {
+   "scope": "career",
+   "expr": "PCOF.caya"
+  },
+  "2": {
+   "scope": "career",
+   "expr": "PCOF.catd"
+  },
+  "3": {
+   "scope": "career",
+   "expr": "(PCOF.cacm * 100) / PCOF.caat"
+  },
+  "4": {
+   "scope": "career",
+   "expr": "PCOF.cuya"
+  },
+  "5": {
+   "scope": "career",
+   "expr": "PCOF.cutd"
+  },
+  "6": {
+   "scope": "career",
+   "expr": "PCOF.cawn"
+  },
+  "7": {
+   "scope": "season",
+   "expr": "passer_rating"
+  },
+  "8": {
+   "scope": "season",
+   "expr": "PSOF.saya"
+  },
+  "9": {
+   "scope": "season",
+   "expr": "PSOF.satd"
+  },
+  "10": {
+   "scope": "season",
+   "expr": "(PSOF.sacm * 100) / PSOF.saat"
+  },
+  "11": {
+   "scope": "season",
+   "expr": "PSOF.suya"
+  },
+  "12": {
+   "scope": "season",
+   "expr": "PSOF.sutd"
+  },
+  "13": {
+   "scope": "season",
+   "expr": "PSOF.sawn"
+  },
+  "14": {
+   "scope": "career",
+   "expr": "PCOF.cuya"
+  },
+  "15": {
+   "scope": "career",
+   "expr": "PCOF.cuya / PCOF.cuat"
+  },
+  "16": {
+   "scope": "career",
+   "expr": "PCOF.cuya / PCNG.cgmp"
+  },
+  "17": {
+   "scope": "career",
+   "expr": "PCOF.cutd"
+  },
+  "18": {
+   "scope": "career",
+   "expr": "PCOF.ccca"
+  },
+  "19": {
+   "scope": "career",
+   "expr": "PCOF.ccya"
+  },
+  "20": {
+   "scope": "career",
+   "expr": "PCOF.ccya / PCNG.cgmp"
+  },
+  "21": {
+   "scope": "career",
+   "expr": "PCOF.cctd"
+  },
+  "22": {
+   "scope": "season",
+   "expr": "PSOF.suya"
+  },
+  "23": {
+   "scope": "season",
+   "expr": "PSOF.suya / PSOF.suat"
+  },
+  "24": {
+   "scope": "season",
+   "expr": "PSOF.suya / PSNG.sgmp"
+  },
+  "25": {
+   "scope": "season",
+   "expr": "PSOF.sutd"
+  },
+  "26": {
+   "scope": "season",
+   "expr": "PSOF.scca"
+  },
+  "27": {
+   "scope": "season",
+   "expr": "PSOF.scya"
+  },
+  "28": {
+   "scope": "season",
+   "expr": "PSOF.scya / PSNG.sgmp"
+  },
+  "29": {
+   "scope": "season",
+   "expr": "PSOF.sctd"
+  },
+  "30": {
+   "scope": "career",
+   "expr": "PCOF.cuya"
+  },
+  "31": {
+   "scope": "career",
+   "expr": "PCOF.cuya / PCOF.cuat"
+  },
+  "32": {
+   "scope": "career",
+   "expr": "PCOF.cuya / PCNG.cgmp"
+  },
+  "33": {
+   "scope": "career",
+   "expr": "PCOF.cutd"
+  },
+  "34": {
+   "scope": "career",
+   "expr": "PCOF.ccca"
+  },
+  "35": {
+   "scope": "career",
+   "expr": "PCOF.ccya"
+  },
+  "36": {
+   "scope": "career",
+   "expr": "PCOF.ccya / PCNG.cgmp"
+  },
+  "37": {
+   "scope": "career",
+   "expr": "PCOF.cctd"
+  },
+  "38": {
+   "scope": "career",
+   "expr": "PCOL.cory / PCOL.corb"
+  },
+  "39": {
+   "scope": "career",
+   "expr": "(PCOL.cors * 100) / PCOL.corb"
+  },
+  "40": {
+   "scope": "career",
+   "expr": "(PCOL.cosb * 100) / PCOL.copb"
+  },
+  "41": {
+   "scope": "season",
+   "expr": "PSOF.suya"
+  },
+  "42": {
+   "scope": "season",
+   "expr": "PSOF.suya / PSOF.suat"
+  },
+  "43": {
+   "scope": "season",
+   "expr": "PSOF.suya / PSNG.sgmp"
+  },
+  "44": {
+   "scope": "season",
+   "expr": "PSOF.sutd"
+  },
+  "45": {
+   "scope": "season",
+   "expr": "PSOF.scca"
+  },
+  "46": {
+   "scope": "season",
+   "expr": "PSOF.scya"
+  },
+  "47": {
+   "scope": "season",
+   "expr": "PSOF.scya / PSNG.sgmp"
+  },
+  "48": {
+   "scope": "season",
+   "expr": "PSOF.sctd"
+  },
+  "49": {
+   "scope": "season",
+   "expr": "PSOL.sory / PSOL.sorb"
+  },
+  "50": {
+   "scope": "season",
+   "expr": "(PSOL.sors * 100) / PSOL.sorb"
+  },
+  "51": {
+   "scope": "season",
+   "expr": "(PSOL.sosb * 100) / PSOL.sopb"
+  },
+  "52": {
+   "scope": "career",
+   "expr": "PCOF.ccca"
+  },
+  "53": {
+   "scope": "career",
+   "expr": "PCOF.ccca / PCNG.cgmp"
+  },
+  "54": {
+   "scope": "career",
+   "expr": "PCOF.ccya"
+  },
+  "55": {
+   "scope": "career",
+   "expr": "PCOF.ccya / PCNG.cgmp"
+  },
+  "56": {
+   "scope": "career",
+   "expr": "PCOF.cctd"
+  },
+  "57": {
+   "scope": "season",
+   "expr": "PSOF.scca"
+  },
+  "58": {
+   "scope": "season",
+   "expr": "PSOF.scca / PSNG.sgmp"
+  },
+  "59": {
+   "scope": "season",
+   "expr": "PSOF.scya"
+  },
+  "60": {
+   "scope": "season",
+   "expr": "PSOF.scya / PSNG.sgmp"
+  },
+  "61": {
+   "scope": "season",
+   "expr": "PSOF.sctd"
+  },
+  "62": {
+   "scope": "career",
+   "expr": "PCOF.ccca"
+  },
+  "63": {
+   "scope": "career",
+   "expr": "PCOF.ccca / PCNG.cgmp"
+  },
+  "64": {
+   "scope": "career",
+   "expr": "PCOF.ccya"
+  },
+  "65": {
+   "scope": "career",
+   "expr": "PCOF.ccya / PCNG.cgmp"
+  },
+  "66": {
+   "scope": "career",
+   "expr": "PCOF.cctd"
+  },
+  "67": {
+   "scope": "career",
+   "expr": "PCOL.cory / PCOL.corb"
+  },
+  "68": {
+   "scope": "career",
+   "expr": "(PCOL.cors * 100) / PCOL.corb"
+  },
+  "69": {
+   "scope": "season",
+   "expr": "PSOF.scca"
+  },
+  "70": {
+   "scope": "season",
+   "expr": "PSOF.scca / PSNG.sgmp"
+  },
+  "71": {
+   "scope": "season",
+   "expr": "PSOF.scya"
+  },
+  "72": {
+   "scope": "season",
+   "expr": "PSOF.scya / PSNG.sgmp"
+  },
+  "73": {
+   "scope": "season",
+   "expr": "PSOF.sctd"
+  },
+  "74": {
+   "scope": "season",
+   "expr": "PSOL.sory / PSOL.sorb"
+  },
+  "75": {
+   "scope": "season",
+   "expr": "(PSOL.sors * 100) / PSOL.sorb"
+  },
+  "76": {
+   "scope": "career",
+   "expr": "(PCOL.cors * 100) / PCOL.corb"
+  },
+  "77": {
+   "scope": "career",
+   "expr": "PCOL.cory / PCOL.corb"
+  },
+  "78": {
+   "scope": "career",
+   "expr": "(PCOL.cosb * 100) / PCOL.copb"
+  },
+  "79": {
+   "scope": "career",
+   "expr": "PCOL.copa"
+  },
+  "80": {
+   "scope": "career",
+   "expr": "PCOL.copb"
+  },
+  "81": {
+   "scope": "season",
+   "expr": "(PSOL.sors * 100) / PSOL.sorb"
+  },
+  "82": {
+   "scope": "season",
+   "expr": "PSOL.sory / PSOL.sorb"
+  },
+  "83": {
+   "scope": "season",
+   "expr": "(PSOL.sosb * 100) / PSOL.sopb"
+  },
+  "84": {
+   "scope": "season",
+   "expr": "PSOL.sopa"
+  },
+  "85": {
+   "scope": "season",
+   "expr": "PSOL.sopb"
+  },
+  "86": {
+   "scope": "career",
+   "expr": "(PCOL.cors * 100) / PCOL.corb"
+  },
+  "87": {
+   "scope": "career",
+   "expr": "PCOL.cory / PCOL.corb"
+  },
+  "88": {
+   "scope": "career",
+   "expr": "(PCOL.cosb * 100) / PCOL.copb"
+  },
+  "90": {
+   "scope": "career",
+   "expr": "PCOL.copb"
+  },
+  "91": {
+   "scope": "season",
+   "expr": "(PSOL.sors * 100) / PSOL.sorb"
+  },
+  "92": {
+   "scope": "season",
+   "expr": "PSOL.sory / PSOL.sorb"
+  },
+  "93": {
+   "scope": "season",
+   "expr": "(PSOL.sosb * 100) / PSOL.sopb"
+  },
+  "94": {
+   "scope": "season",
+   "expr": "PSOL.sopa"
+  },
+  "95": {
+   "scope": "season",
+   "expr": "PSOL.sopb"
+  },
+  "96": {
+   "scope": "career",
+   "expr": "(PCOL.cors * 100) / PCOL.corb"
+  },
+  "97": {
+   "scope": "career",
+   "expr": "PCOL.cory / PCOL.corb"
+  },
+  "98": {
+   "scope": "career",
+   "expr": "(PCOL.cosb * 100) / PCOL.copb"
+  },
+  "99": {
+   "scope": "career",
+   "expr": "PCOL.copa"
+  },
+  "100": {
+   "scope": "career",
+   "expr": "PCOL.copb"
+  },
+  "101": {
+   "scope": "season",
+   "expr": "(PSOL.sors * 100) / PSOL.sorb"
+  },
+  "102": {
+   "scope": "season",
+   "expr": "PSOL.sory / PSOL.sorb"
+  },
+  "103": {
+   "scope": "season",
+   "expr": "(PSOL.sosb * 100) / PSOL.sopb"
+  },
+  "104": {
+   "scope": "season",
+   "expr": "PSOL.sopa"
+  },
+  "105": {
+   "scope": "season",
+   "expr": "PSOL.sopb"
+  },
+  "106": {
+   "scope": "career",
+   "expr": "PCDE.clsk"
+  },
+  "107": {
+   "scope": "career",
+   "expr": "PCDE.cdta"
+  },
+  "108": {
+   "scope": "career",
+   "expr": "PCDE.clhu"
+  },
+  "109": {
+   "scope": "career",
+   "expr": "PCDE.cdtl"
+  },
+  "110": {
+   "scope": "career",
+   "expr": "PCDE.clff"
+  },
+  "111": {
+   "scope": "career",
+   "expr": "PCDE.clfr"
+  },
+  "112": {
+   "scope": "career",
+   "expr": "PCDE.cdbh"
+  },
+  "113": {
+   "scope": "career",
+   "expr": "PCDE.cldb"
+  },
+  "114": {
+   "scope": "season",
+   "expr": "PSDE.slsk"
+  },
+  "115": {
+   "scope": "season",
+   "expr": "PSDE.sdta"
+  },
+  "116": {
+   "scope": "season",
+   "expr": "PSDE.slhu"
+  },
+  "117": {
+   "scope": "season",
+   "expr": "PSDE.sdtl"
+  },
+  "118": {
+   "scope": "season",
+   "expr": "PSDE.slff"
+  },
+  "119": {
+   "scope": "season",
+   "expr": "PSDE.slfr"
+  },
+  "120": {
+   "scope": "season",
+   "expr": "PSDE.sdbh"
+  },
+  "121": {
+   "scope": "season",
+   "expr": "PSDE.sldb"
+  },
+  "122": {
+   "scope": "career",
+   "expr": "PCDE.clsk"
+  },
+  "123": {
+   "scope": "career",
+   "expr": "PCDE.cdta"
+  },
+  "124": {
+   "scope": "career",
+   "expr": "PCDE.clhu"
+  },
+  "125": {
+   "scope": "career",
+   "expr": "PCDE.cdtl"
+  },
+  "126": {
+   "scope": "career",
+   "expr": "PCDE.clff"
+  },
+  "127": {
+   "scope": "career",
+   "expr": "PCDE.clfr"
+  },
+  "128": {
+   "scope": "career",
+   "expr": "PCDE.cdbh"
+  },
+  "129": {
+   "scope": "career",
+   "expr": "PCDE.cldb"
+  },
+  "130": {
+   "scope": "season",
+   "expr": "PSDE.slsk"
+  },
+  "131": {
+   "scope": "season",
+   "expr": "PSDE.sdta"
+  },
+  "132": {
+   "scope": "season",
+   "expr": "PSDE.slhu"
+  },
+  "133": {
+   "scope": "season",
+   "expr": "PSDE.sdtl"
+  },
+  "134": {
+   "scope": "season",
+   "expr": "PSDE.slff"
+  },
+  "135": {
+   "scope": "season",
+   "expr": "PSDE.slfr"
+  },
+  "136": {
+   "scope": "season",
+   "expr": "PSDE.sdbh"
+  },
+  "137": {
+   "scope": "season",
+   "expr": "PSDE.sldb"
+  },
+  "138": {
+   "scope": "career",
+   "expr": "PCDE.clsk"
+  },
+  "139": {
+   "scope": "career",
+   "expr": "PCDE.cdta"
+  },
+  "140": {
+   "scope": "career",
+   "expr": "PCDE.clhu"
+  },
+  "141": {
+   "scope": "career",
+   "expr": "PCDE.cdtl"
+  },
+  "142": {
+   "scope": "career",
+   "expr": "PCDE.clff"
+  },
+  "143": {
+   "scope": "career",
+   "expr": "PCDE.clfr"
+  },
+  "144": {
+   "scope": "career",
+   "expr": "PCDE.cdbh"
+  },
+  "145": {
+   "scope": "career",
+   "expr": "PCDE.cldb"
+  },
+  "146": {
+   "scope": "career",
+   "expr": "PCDE.csin"
+  },
+  "147": {
+   "scope": "career",
+   "expr": "PCDE.cdpd"
+  },
+  "148": {
+   "scope": "season",
+   "expr": "PSDE.slsk"
+  },
+  "149": {
+   "scope": "season",
+   "expr": "PSDE.sdta"
+  },
+  "150": {
+   "scope": "season",
+   "expr": "PSDE.slhu"
+  },
+  "151": {
+   "scope": "season",
+   "expr": "PSDE.sdtl"
+  },
+  "152": {
+   "scope": "season",
+   "expr": "PSDE.slff"
+  },
+  "153": {
+   "scope": "season",
+   "expr": "PSDE.slfr"
+  },
+  "154": {
+   "scope": "season",
+   "expr": "PSDE.sdbh"
+  },
+  "155": {
+   "scope": "season",
+   "expr": "PSDE.sldb"
+  },
+  "156": {
+   "scope": "season",
+   "expr": "PSDE.ssin"
+  },
+  "157": {
+   "scope": "season",
+   "expr": "PSDE.sdpd"
+  },
+  "158": {
+   "scope": "career",
+   "expr": "PCDE.clsk"
+  },
+  "159": {
+   "scope": "career",
+   "expr": "PCDE.cdta"
+  },
+  "160": {
+   "scope": "career",
+   "expr": "PCDE.clhu"
+  },
+  "161": {
+   "scope": "career",
+   "expr": "PCDE.cdtl"
+  },
+  "162": {
+   "scope": "career",
+   "expr": "PCDE.clff"
+  },
+  "163": {
+   "scope": "career",
+   "expr": "PCDE.clfr"
+  },
+  "164": {
+   "scope": "career",
+   "expr": "PCDE.cdbh"
+  },
+  "165": {
+   "scope": "career",
+   "expr": "PCDE.cldb"
+  },
+  "166": {
+   "scope": "career",
+   "expr": "PCDE.csin"
+  },
+  "167": {
+   "scope": "career",
+   "expr": "PCDE.cdpd"
+  },
+  "168": {
+   "scope": "season",
+   "expr": "PSDE.slsk"
+  },
+  "169": {
+   "scope": "season",
+   "expr": "PSDE.sdta"
+  },
+  "170": {
+   "scope": "season",
+   "expr": "PSDE.slhu"
+  },
+  "171": {
+   "scope": "season",
+   "expr": "PSDE.sdtl"
+  },
+  "172": {
+   "scope": "season",
+   "expr": "PSDE.slff"
+  },
+  "173": {
+   "scope": "season",
+   "expr": "PSDE.slfr"
+  },
+  "174": {
+   "scope": "season",
+   "expr": "PSDE.sdbh"
+  },
+  "175": {
+   "scope": "season",
+   "expr": "PSDE.sldb"
+  },
+  "176": {
+   "scope": "season",
+   "expr": "PSDE.ssin"
+  },
+  "177": {
+   "scope": "season",
+   "expr": "PSDE.sdpd"
+  },
+  "178": {
+   "scope": "career",
+   "expr": "PCDE.clsk"
+  },
+  "179": {
+   "scope": "career",
+   "expr": "PCDE.cdta"
+  },
+  "180": {
+   "scope": "career",
+   "expr": "PCDE.cdtl"
+  },
+  "181": {
+   "scope": "career",
+   "expr": "PCDE.clff"
+  },
+  "182": {
+   "scope": "career",
+   "expr": "PCDE.clfr"
+  },
+  "183": {
+   "scope": "career",
+   "expr": "PCDE.csin"
+  },
+  "184": {
+   "scope": "career",
+   "expr": "PCDE.csit"
+  },
+  "185": {
+   "scope": "career",
+   "expr": "PCDE.cdpd"
+  },
+  "186": {
+   "scope": "career",
+   "expr": "(PCDE.csca * 100) / PCDE.csta"
+  },
+  "187": {
+   "scope": "career",
+   "expr": "PCDE.csya / PCDE.csca"
+  },
+  "188": {
+   "scope": "season",
+   "expr": "PSDE.slsk"
+  },
+  "189": {
+   "scope": "season",
+   "expr": "PSDE.sdta"
+  },
+  "190": {
+   "scope": "season",
+   "expr": "PSDE.sdtl"
+  },
+  "191": {
+   "scope": "season",
+   "expr": "PSDE.slff"
+  },
+  "192": {
+   "scope": "season",
+   "expr": "PSDE.slfr"
+  },
+  "193": {
+   "scope": "season",
+   "expr": "PSDE.ssin"
+  },
+  "194": {
+   "scope": "season",
+   "expr": "PSDE.ssit"
+  },
+  "195": {
+   "scope": "season",
+   "expr": "PSDE.sdpd"
+  },
+  "196": {
+   "scope": "season",
+   "expr": "(PSDE.ssca * 100) / PSDE.ssta"
+  },
+  "197": {
+   "scope": "season",
+   "expr": "PSDE.ssya / PSDE.ssca"
+  },
+  "198": {
+   "scope": "career",
+   "expr": "PCDE.clsk"
+  },
+  "199": {
+   "scope": "career",
+   "expr": "PCDE.cdta"
+  },
+  "200": {
+   "scope": "career",
+   "expr": "PCDE.cdtl"
+  },
+  "201": {
+   "scope": "career",
+   "expr": "PCDE.clff"
+  },
+  "202": {
+   "scope": "career",
+   "expr": "PCDE.clfr"
+  },
+  "203": {
+   "scope": "career",
+   "expr": "PCDE.csin"
+  },
+  "204": {
+   "scope": "career",
+   "expr": "PCDE.csit"
+  },
+  "205": {
+   "scope": "career",
+   "expr": "PCDE.cdpd"
+  },
+  "206": {
+   "scope": "career",
+   "expr": "PCDE.cdbh"
+  },
+  "207": {
+   "scope": "career",
+   "expr": "(PCDE.csca * 100) / PCDE.csta"
+  },
+  "208": {
+   "scope": "career",
+   "expr": "PCDE.csya / PCDE.csca"
+  },
+  "209": {
+   "scope": "season",
+   "expr": "PSDE.slsk"
+  },
+  "210": {
+   "scope": "season",
+   "expr": "PSDE.sdta"
+  },
+  "211": {
+   "scope": "season",
+   "expr": "PSDE.sdtl"
+  },
+  "212": {
+   "scope": "season",
+   "expr": "PSDE.slff"
+  },
+  "213": {
+   "scope": "season",
+   "expr": "PSDE.slfr"
+  },
+  "214": {
+   "scope": "season",
+   "expr": "PSDE.ssin"
+  },
+  "215": {
+   "scope": "season",
+   "expr": "PSDE.ssit"
+  },
+  "216": {
+   "scope": "season",
+   "expr": "PSDE.sdpd"
+  },
+  "217": {
+   "scope": "season",
+   "expr": "PSDE.sdbh"
+  },
+  "218": {
+   "scope": "season",
+   "expr": "(PSDE.ssca * 100) / PSDE.ssta"
+  },
+  "219": {
+   "scope": "season",
+   "expr": "PSDE.ssya / PSDE.ssca"
+  },
+  "220": {
+   "scope": "career",
+   "expr": "PCDE.clsk"
+  },
+  "221": {
+   "scope": "career",
+   "expr": "PCDE.cdta"
+  },
+  "222": {
+   "scope": "career",
+   "expr": "PCDE.cdtl"
+  },
+  "223": {
+   "scope": "career",
+   "expr": "PCDE.clff"
+  },
+  "224": {
+   "scope": "career",
+   "expr": "PCDE.clfr"
+  },
+  "225": {
+   "scope": "career",
+   "expr": "PCDE.csin"
+  },
+  "226": {
+   "scope": "career",
+   "expr": "PCDE.csit"
+  },
+  "227": {
+   "scope": "career",
+   "expr": "PCDE.cdpd"
+  },
+  "228": {
+   "scope": "career",
+   "expr": "PCDE.cdbh"
+  },
+  "229": {
+   "scope": "career",
+   "expr": "(PCDE.csca * 100) / PCDE.csta"
+  },
+  "230": {
+   "scope": "career",
+   "expr": "PCDE.csya / PCDE.csca"
+  },
+  "231": {
+   "scope": "season",
+   "expr": "PSDE.slsk"
+  },
+  "232": {
+   "scope": "season",
+   "expr": "PSDE.sdta"
+  },
+  "233": {
+   "scope": "season",
+   "expr": "PSDE.sdtl"
+  },
+  "234": {
+   "scope": "season",
+   "expr": "PSDE.slff"
+  },
+  "235": {
+   "scope": "season",
+   "expr": "PSDE.slfr"
+  },
+  "236": {
+   "scope": "season",
+   "expr": "PSDE.ssin"
+  },
+  "237": {
+   "scope": "season",
+   "expr": "PSDE.ssit"
+  },
+  "238": {
+   "scope": "season",
+   "expr": "PSDE.sdpd"
+  },
+  "239": {
+   "scope": "season",
+   "expr": "PSDE.sdbh"
+  },
+  "240": {
+   "scope": "season",
+   "expr": "(PSDE.ssca * 100) / PSDE.ssta"
+  },
+  "241": {
+   "scope": "season",
+   "expr": "PSDE.ssya / PSDE.ssca"
+  },
+  "242": {
+   "scope": "career",
+   "expr": "PCKI.ckfm"
+  },
+  "243": {
+   "scope": "career",
+   "expr": "PCKI.ckfa"
+  },
+  "244": {
+   "scope": "career",
+   "expr": "(PCKI.ckfm * 100) / PCKI.ckfa"
+  },
+  "245": {
+   "scope": "career",
+   "expr": "PCKI.ckem"
+  },
+  "246": {
+   "scope": "career",
+   "expr": "PCKI.ckea"
+  },
+  "247": {
+   "scope": "career",
+   "expr": "(PCKI.ckem * 100) / PCKI.ckea"
+  },
+  "248": {
+   "scope": "career",
+   "expr": "PCKI.ckfm * 3 + PCKI.ckem"
+  },
+  "249": {
+   "scope": "career",
+   "expr": "PCKI.cknk"
+  },
+  "250": {
+   "scope": "career",
+   "expr": "PCKI.cktb"
+  },
+  "251": {
+   "scope": "season",
+   "expr": "PSKI.skfm"
+  },
+  "252": {
+   "scope": "season",
+   "expr": "PSKI.skfa"
+  },
+  "253": {
+   "scope": "season",
+   "expr": "(PSKI.skfm * 100) / PSKI.skfa"
+  },
+  "254": {
+   "scope": "season",
+   "expr": "PSKI.skem"
+  },
+  "255": {
+   "scope": "season",
+   "expr": "PSKI.skea"
+  },
+  "256": {
+   "scope": "season",
+   "expr": "(PSKI.skem * 100) / PSKI.skea"
+  },
+  "257": {
+   "scope": "season",
+   "expr": "PSKI.skfm * 3 + PSKI.skem"
+  },
+  "258": {
+   "scope": "season",
+   "expr": "PSKI.sknk"
+  },
+  "259": {
+   "scope": "season",
+   "expr": "PSKI.sktb"
+  },
+  "260": {
+   "scope": "career",
+   "expr": "PCKI.cpat"
+  },
+  "261": {
+   "scope": "career",
+   "expr": "PCKI.cpya"
+  },
+  "262": {
+   "scope": "career",
+   "expr": "PCKI.cpya / PCKI.cpat"
+  },
+  "263": {
+   "scope": "career",
+   "expr": "PCKI.cpny / PCKI.cpat"
+  },
+  "264": {
+   "scope": "career",
+   "expr": "PCKI.cppt"
+  },
+  "265": {
+   "scope": "season",
+   "expr": "PSKI.spat"
+  },
+  "266": {
+   "scope": "season",
+   "expr": "PSKI.spya"
+  },
+  "267": {
+   "scope": "season",
+   "expr": "PSKI.spya / PSKI.spat"
+  },
+  "268": {
+   "scope": "season",
+   "expr": "PSKI.spny / PSKI.spat"
+  },
+  "269": {
+   "scope": "season",
+   "expr": "PSKI.sppt"
+  }
+ }
+}

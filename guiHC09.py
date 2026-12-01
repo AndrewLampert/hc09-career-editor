@@ -71,6 +71,11 @@ except ImportError:                  # without it only the Injuries window is mi
     INJ = None
 
 try:
+    import hc09_production as HP
+except ImportError:                  # without it only the Production grade of Player Type Fit's estimate is missing (it is counted as 0)
+    HP = None
+
+try:
     import hc09_textures as TEX
 except ImportError:                  # without it only the Xbox 360 portraits (XPR2 textures) are missing
     TEX = None
@@ -1329,20 +1334,23 @@ def safe_int(s):
 #   Size         floor((HTSW * height grade + WTSW * weight grade) / (HTSW + WTSW)) with PESW's weights; the grades are the game's
 #                tables LPHG and LPWG by position group (PLPS) and height / weight bucket (EPHB: inches, EPWB: pounds,
 #                the stored weight is pounds minus 160)                                            exact (350 of 350)
-#   Production   counted as 0 (its weight stays in the divisor); it fits the readings best
+#   Production   from the player's career and last-season statistics (hc09_production.py): the game's formula, except that the grade of one statistic between 0 and the league's best is a plain percentage,
+#                fitted to the readings; counted as 0 when the save's statistics are not available
 # A plain weighted average of PEAW and PEIW (the first version of this tab) was up to 19 points off under presets other
 # than Balanced; these formulas are far closer (EST_OVR_ACCURACY below says how close).
 # Other positions use the same formulas unchecked in the game. docs/hc09_position_presets.md has the readings. This
 # replaces an earlier version built on PLYT, the game's 37 player-generation archetypes, which are not the presets.
 # -----------------------------
-# How close Est. OVR is to the overall the game shows, against readings taken from the game (CB, SS, DT, FS; Production counted as 0): the ONE place the figures are written. The window's help text
-# and estimate_philosophy_overall's docstring refer to them. Change them here when a formula is refined or another position is checked.
-EST_OVR_ACCURACY = {"readings": 55, "exact": 30, "within_1": 53, "max_off": 3}
+# How close Est. OVR is to the overall the game shows, against readings taken from the game's Evaluate Roster screen (5 saved careers, all 81 presets, 21 positions; first-year players before week 1 left
+# out, because the game shows their stored scouting grade instead): the ONE place the figures are written. The window's help text and estimate_philosophy_overall's docstring refer to them, and the
+# external test production_test.py recomputes them from the readings and fails when they differ. Change them here when a formula is refined or more is checked.
+EST_OVR_ACCURACY = {"readings": 436, "careers": 5, "exact": 349, "within_1": 420, "max_off": 4, "mean_miss": 0.26, "least_exact": "QB, FB and HB"}
 # Where the game data read from the game's files is cached (gitignored). HC09_CACHE_DIR moves it, so that several copies of the editor (the tests, run side by side) do not wipe each other's data.
 GAMEDATA_CACHE = os.environ.get("HC09_CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".hc09_gamedata_cache")
 PHILOSOPHY_CACHE_DIR = os.path.join(GAMEDATA_CACHE, "philosophies")
 REFERENCE_CACHE_DIR = os.path.join(GAMEDATA_CACHE, "reference")      # the tables of the Game reference window (hc09_reference.py)
 PHILOSOPHY_WEIGHT_TABLES = ("PEAW", "PEIW", "PEOW", "PESW")
+PHILOSOPHY_PRODUCTION_TABLE = "PEPW"     # per preset: the statistics (PDGS) of the Production grade with their weights (PGSW) and maximums (pgms)
 BODY_WEIGHT_TABLE = "LPHC"     # body-part weights per position and hand, for the Durability grade
 BOOT_AST_FILENAME = "qkl_boot.ast"
 # weight column -> the player rating it weighs. Matched by name and checked against which position groups use
@@ -1433,6 +1441,16 @@ def _read_cached_rows(table):
         return None
 
 
+def load_production_weights():
+    """{preset: [(statistic id, weight, maximum)]} from the cached PEPW table (the statistics the Production grade is made of), or {} if it has not been extracted yet."""
+    out = {}
+    for r in _read_cached_rows(PHILOSOPHY_PRODUCTION_TABLE) or []:
+        gid, sid, weight, cap = (safe_int(r.get(k, "")) for k in ("GMPP", "PDGS", "PGSW", "pgms"))
+        if gid is not None and sid is not None and weight is not None:
+            out.setdefault(gid, []).append((sid, weight, cap or 0))
+    return out
+
+
 def load_size_tables():
     """The lookups of the exact Size grade from the cached tables: {"height": {group: {bucket: grade}}, "weight": {...}, "height_bins": [(low, high, bucket)],
     "weight_bins": [...], "group_of": {PPOS: position group}}, or None if they have not been extracted yet."""
@@ -1514,16 +1532,18 @@ PHILOSOPHY_MODEL = {}
 PHILOSOPHY_WEIGHTS = {}     # {philosophy value: {rating column: weight}} athletic and skill together, for the key ratings
 PHILOSOPHY_BODY_WEIGHTS = {}
 PHILOSOPHY_SIZE = {}        # the Size grade's lookups (see load_size_tables)
+PHILOSOPHY_PRODUCTION = {}  # {philosophy value: [(statistic id, weight, maximum)]}: the Production grade's statistics (see load_production_weights)
 
 
 def reload_philosophy_data():
     """Read the cached philosophy tables into PHILOSOPHY_MODEL, PHILOSOPHY_WEIGHTS, PHILOSOPHY_BODY_WEIGHTS and PHILOSOPHY_SIZE."""
-    global PHILOSOPHY_MODEL, PHILOSOPHY_WEIGHTS, PHILOSOPHY_BODY_WEIGHTS, PHILOSOPHY_SIZE
+    global PHILOSOPHY_MODEL, PHILOSOPHY_WEIGHTS, PHILOSOPHY_BODY_WEIGHTS, PHILOSOPHY_SIZE, PHILOSOPHY_PRODUCTION
     body, size = load_body_weights(), load_size_tables()          # read once (the model used to read both only to see that they exist, and this read them again)
     PHILOSOPHY_MODEL = load_philosophy_model(body, size)
     PHILOSOPHY_WEIGHTS = {gid: {**m["athletic"], **m["skill"]} for gid, m in PHILOSOPHY_MODEL.items()}
     PHILOSOPHY_BODY_WEIGHTS = (body or {}) if PHILOSOPHY_MODEL else {}
     PHILOSOPHY_SIZE = (size or {}) if PHILOSOPHY_MODEL else {}
+    PHILOSOPHY_PRODUCTION = load_production_weights() if PHILOSOPHY_MODEL else {}
 
 
 reload_philosophy_data()
@@ -1673,11 +1693,11 @@ def _durability_grade(row):
     return _floor_grade(num / den / 10.0) if den else None
 
 
-def philosophy_grades(row, model, ppos=None):
+def philosophy_grades(row, model, ppos=None, production=None):
     """The game's grades (0-99) for one player under one philosophy, and the overall they give: {"athletic",
     "intangibles", "learning", "durability", "potential", "size", "overall"}; a grade that can't be worked out is
     None and is left out of the overall. Athletic, intangibles, learning and potential are the game's exact formulas,
-    durability is close, size is the game's lookup and production is counted as 0 (see the comment above
+    durability is close, size is the game's lookup and production is the grade given (hc09_production.py), or counted as 0 when none is given (see the comment above
     PHILOSOPHY_CACHE_DIR). None if the player has neither skill nor athletic ratings.
     ppos: the position the preset is for, when it is not the player's own (a player who can switch position). It is used for the Size grade (the lookup of that position's height and weight groups);
     the Durability grade is looked up for the player's OWN position and hand (_durability_grade takes no position). Whether the game does the same for a player off his position has not been
@@ -1703,20 +1723,32 @@ def philosophy_grades(row, model, ppos=None):
         ("OLNW", safe_int(row.get(PLAYER_MAX_HARDCODED["PLRN"], ""))),
         ("OATW", _floor_grade(_weighted_rating_average(row, model["athletic"], use_max=True))),
         ("ODRW", durability), ("OSZW", size)]))
-    overall = _floor_grade(combine([("OATW", athletic), ("OINW", intangibles), ("OLNW", learning), ("ODRW", durability),
-                                    ("OPTW", potential), ("OSZW", size)], extra_weight=f["OPDW"]))
+    parts = [("OATW", athletic), ("OINW", intangibles), ("OLNW", learning), ("ODRW", durability), ("OPTW", potential), ("OSZW", size)]
+    if production is not None:                                       # the Potential grade above does not count Production
+        overall = _floor_grade(combine(parts + [("OPDW", production)]))
+    else:
+        overall = _floor_grade(combine(parts, extra_weight=f["OPDW"]))
     if overall is None:
         return None
     return {"athletic": athletic, "intangibles": intangibles, "learning": learning, "durability": durability,
-            "potential": potential, "size": size, "overall": max(0, min(99, overall))}
+            "potential": potential, "size": size, "production": production, "overall": max(0, min(99, overall))}
 
 
-def estimate_philosophy_overall(row, model, ppos=None):
+def estimate_philosophy_overall(row, model, ppos=None, production=None):
     """The overall the game's Evaluate Roster screen shows for this player under one philosophy, rebuilt from the game's
     own formulas (see philosophy_grades); None if it can't be worked out. How close it is to the game's number is in
     EST_OVR_ACCURACY."""
-    grades = philosophy_grades(row, model, ppos)
+    grades = philosophy_grades(row, model, ppos, production)
     return None if grades is None else grades["overall"]
+
+
+def accuracy_text():
+    """How close Est. OVR is, in words, from EST_OVR_ACCURACY."""
+    a = EST_OVR_ACCURACY
+    pct = lambda n: f"{100 * n / a['readings']:.0f}%"
+    return (f"Against {a['readings']} overalls read from the game ({a['careers']} saved careers, every preset of every position, first-year players before week 1 left out because the game shows "
+            f"a stored scouting grade for them), it was exactly right for {pct(a['exact'])}, within 1 point for {pct(a['within_1'])}, never more than {a['max_off']} off, and missed by "
+            f"{a['mean_miss']} points on average. {a['least_exact']} are the least exact.")
 
 
 def philosophy_key_ratings(weights, n=8):
@@ -1742,7 +1774,7 @@ def philosophy_key_ratings(weights, n=8):
 # -----------------------------
 PHILOSOPHY_FACTOR_ROWS = (   # (PEOW column, label)
     ("OATW", "Athletic grade"), ("OINW", "Intangibles grade"), ("OLNW", "Learning grade"),
-    ("ODRW", "Durability grade"), ("OPTW", "Potential grade"), ("OSZW", "Size grade"), ("OPDW", "Production grade (counted as 0)"),
+    ("ODRW", "Durability grade"), ("OPTW", "Potential grade"), ("OSZW", "Size grade"), ("OPDW", "Production grade (the player's statistics)"),
 )
 # The weights copied from Balanced by "Copy from Balanced" in the weights editor: Play Recognition, Awareness and Learning
 # (PEIW) and the Learning grade's own weight (PEOW). The three ratings alone move an overall by about 0.2 points on average;
@@ -1757,6 +1789,20 @@ def philosophy_balanced_id(field):
         if name == "Balanced":
             return value
     return None
+
+
+def philosophy_production_rows(value):
+    """The statistics of the Production grade under a preset, [(id, weight, maximum)]; a preset saved in the editor uses those of the game preset it started from (its position's Balanced one when it
+    started from none). [] when the game's Production table has not been read."""
+    if value in PHILOSOPHY_PRODUCTION:
+        return PHILOSOPHY_PRODUCTION[value]
+    custom = PHILOSOPHY_CUSTOM.get(value)
+    if custom:
+        base = custom.get("base")
+        if base in PHILOSOPHY_PRODUCTION:
+            return PHILOSOPHY_PRODUCTION[base]
+        return PHILOSOPHY_PRODUCTION.get(philosophy_balanced_id(custom["field"]), [])
+    return []
 
 
 # Positions that can really switch to one another. The game lets anyone be put anywhere on the depth chart, but a player
@@ -1820,8 +1866,8 @@ def philosophy_game_weights(preset):
 
 def philosophy_breakdown(model):
     """What the overall under one preset is made of: {"factors": {PEOW column: share}, "items": {rating attribute,
-    "durability" or "size": share}}, shares as fractions of the whole (they add up to 1 with Production's share, which
-    counts as 0)."""
+    "durability" or "size": share}}, shares as fractions of the whole weight (Production's own share is not split among the ratings: it comes from the player's statistics, so the shares add up to 1 less
+    Production's share)."""
     f = model["factors"]
     total = sum(f.values()) or 1.0
     graded = f["OINW"] + f["OLNW"] + f["OATW"] + f["ODRW"] + f["OSZW"]
@@ -1862,7 +1908,7 @@ def philosophy_model_from(weights):
 
 def philosophy_effect(players, group_ppos, old_model, new_model):
     """(players counted, average change in overall, largest drop, largest rise) over the players at a position when a
-    preset's weights go from old_model to new_model; None if no player could be rated."""
+    preset's weights go from old_model to new_model; None if no player could be rated. Production counts as 0 on both sides: this shows what the weights do to the rest."""
     pool = [r for r in players if (r.get(PLAYER_POS_CODE, "") or "").strip() in group_ppos]
     deltas = []
     for r in pool:
@@ -3949,11 +3995,13 @@ class PlayerTypeFitDialog(tk.Toplevel):
         ("game_changers", "Game Changer Players"),
     ]
 
-    def __init__(self, parent, model):
+    def __init__(self, parent, model, production=None, production_error=""):
         super().__init__(parent)
         p = getattr(parent, "_ui_palette", None)
         if p:
             self.configure(background=p["bg"])
+        self.production = production                       # hc09_production.ProductionData of the open save, or None
+        self.production_error = production_error
         self.title("Player Type Fit")
         self.transient(parent)
         self.geometry("820x640")
@@ -4007,15 +4055,16 @@ class PlayerTypeFitDialog(tk.Toplevel):
 
         self.lbl_key = ttk.Label(self, wraplength=780, justify="left")
         self.lbl_key.pack(anchor="w", padx=12, pady=(4, 2))
+        self.lbl_production = ttk.Label(self, wraplength=780, justify="left", foreground="gray", text=self._production_status())
+        self.lbl_production.pack(anchor="w", padx=12, pady=(0, 2))
         ttk.Label(
             self, foreground="gray", wraplength=780, justify="left",
             text="Est. OVR rebuilds the overall the game's Evaluate Roster screen shows for a player under this preset, with the "
                  "game's own formulas: seven grades (Athletic, Intangibles, Learning, Durability, Potential, Size, Production) "
                  "combined with the preset's weights. Athletic, Intangibles, Learning and Potential are the game's exact formulas, "
-                 f"Durability is close, Size is the game's own height and weight lookup, and Production is counted as 0. Against {EST_OVR_ACCURACY['readings']} "
-                 f"readings taken from the game (cornerbacks, safeties and defensive tackles) it was exact for {EST_OVR_ACCURACY['exact']}, within 1 point for {EST_OVR_ACCURACY['within_1']} "
-                 f"and never more than {EST_OVR_ACCURACY['max_off']} off; an unusual build could be a little further out. Other positions use the same formulas but "
-                 "haven't been checked in the game. For a player listed under another position (the 'positions that can switch' box), "
+                 f"Durability is close, Size is the game's own height and weight lookup, and Production is worked out from the player's statistics in the save "
+                 "(a statistic's grade between 0 and the league's best is fitted to the readings, not the game's own curve). "
+                 f"{accuracy_text()} For a player listed under another position (the 'positions that can switch' box), "
                  "Size uses the height and weight lookup of the position of the preset, while Durability still weighs the body parts "
                  "for the player's own position; whether the game does the same hasn't been checked, so read those rows as estimates. "
                  "Saved OVR is the overall stored in the save. Team's pick is the preset that "
@@ -4107,6 +4156,21 @@ class PlayerTypeFitDialog(tk.Toplevel):
         pool_ids = {"1009", "1013", "1015"}
         return [r for r in self.model.players if self.model.player_team_id(r) not in pool_ids and self.model.player_team_id(r)]
 
+    def _production_status(self):
+        if HP is None or not PHILOSOPHY_PRODUCTION:
+            return "Production is counted as 0: the game's Production weights have not been read from your game files."
+        if self.production is None:
+            return "Production is counted as 0: the statistics of this save could not be read" + (f" ({self.production_error})." if self.production_error else ".")
+        if not self.production.available:
+            return "Production is counted as 0: this save has no league statistics the editor can read, so players who have played read low."
+        return "Production is included, worked out from each player's career and last-season statistics in this save."
+
+    def _production_grade(self, row, value):
+        """The Production grade of a player under a preset, or None when it cannot be worked out (it then counts as 0)."""
+        if self.production is None or not self.production.available:
+            return None
+        return self.production.grade(row.get("PGID", ""), philosophy_production_rows(value))
+
     def _refresh(self):
         for iid in self.tree.get_children():
             self.tree.delete(iid)
@@ -4134,7 +4198,7 @@ class PlayerTypeFitDialog(tk.Toplevel):
         for r in self._pool_rows():
             if (r.get(PLAYER_POS_CODE, "") or "").strip() not in allowed:
                 continue
-            grades = philosophy_grades(r, model, size_ppos)
+            grades = philosophy_grades(r, model, size_ppos, self._production_grade(r, value))
             if grades is None:
                 continue
             est = grades["overall"]
@@ -4160,7 +4224,7 @@ class PlayerTypeFitDialog(tk.Toplevel):
         self.lbl_grades.configure(text=(
             f"{self.tree.set(sel[0], 'name')} under this preset - Athletic {shown(g['athletic'])}, Intangibles "
             f"{shown(g['intangibles'])}, Learning {shown(g['learning'])}, Durability {shown(g['durability'])}, "
-            f"Potential {shown(g['potential'])}, Size {shown(g['size'])}, Production counted as 0."))
+            f"Potential {shown(g['potential'])}, Size {shown(g['size'])}, Production {shown(g['production']) if g.get('production') is not None else 'counted as 0'}."))
 
     def _open_breakdown(self):
         """The "?" button: the weighting breakdown of the preset selected now."""
@@ -4570,7 +4634,7 @@ class PhilosophyBreakdownDialog(tk.Toplevel):
         ttk.Label(
             self, foreground="gray", wraplength=720, justify="left",
             text="The game turns a player's ratings into seven grades and averages them with the weights below. Production is "
-                 "in the average but counted as 0. Potential is the same average over the other grades' maximum ratings, "
+                 "the grade of the player's statistics, which differs from player to player, so the ratings' shares below leave it out. Potential is the same average over the other grades' maximum ratings, "
                  "so a rating counts directly and again through Potential; the second table adds both up. Learning counts "
                  "as its own grade and also inside Intangibles. Balanced is the position's Balanced preset, for comparison.",
         ).pack(anchor="w", padx=12, pady=(0, 6))
@@ -4675,7 +4739,7 @@ class PhilosophyWeightsDialog(tk.Toplevel):
                 "spite of the name. That is the game's own grouping: it reproduces the stored Intangibles grades exactly, "
                 "and moving Stamina to the Athletic grade, for one, makes 88 of the 350 stored Intangibles grades wrong.",
         "PEOW": "The overall is the average of the grades weighted by these. Potential is the same average over the other "
-                "grades' maximum ratings. Production's weight counts in the average but the grade counts as 0.",
+                "grades' maximum ratings. Production is the grade of the player's own statistics, from the save.",
     }
 
     def __init__(self, app, parent, group_label, field, value, on_changed):
@@ -16793,21 +16857,61 @@ class App(tk.Tk):
         if not self.model.players:
             messagebox.showinfo("No data", "Load a save first.")
             return
-        if PHILOSOPHY_MODEL:
-            PlayerTypeFitDialog(self, self.model)
+        if PHILOSOPHY_MODEL and (PHILOSOPHY_PRODUCTION or HP is None):
+            self._open_type_fit()
             return
         boot_ast = self._find_boot_ast()                   # (may ask the person: on the Tk thread)
         if not boot_ast:
+            if PHILOSOPHY_MODEL:                           # the weights are read but the Production table is not, and the archive was not given: open with Production counted as 0
+                self._open_type_fit()
             return
         runtime = self.ui_prefs.get("runtime", "xenia")
 
-        def done(_result):                                 # the export (12 tables, a few seconds) ran in the background; the editor stayed alive
+        def done(_result):                                 # the export (13 tables, a few seconds) ran in the background; the editor stayed alive
             if not self._read_still_wanted(runtime):
                 return
             if self._philosophy_loaded(boot_ast):
-                PlayerTypeFitDialog(self, self.model)
+                self._open_type_fit()
 
         self.run_in_thread_with_busy("Reading the game's team philosophies...", lambda: self._philosophy_export(boot_ast), done, error_title="Couldn't read game data")
+
+    def _read_production_tables(self, db_path):
+        """The statistics of a save as {table: rows} for the Production grade. Touches no widget: it may run on a background thread."""
+        tmp = tempfile.mkdtemp(prefix="hc09_production_")
+        try:
+            self.model.run_bridge(["export", "--db", db_path, "--out", tmp, "--tables", ",".join(HP.SAVE_TABLES)])
+            return {t: self.model.load_csv(os.path.join(tmp, t.lower() + ".csv"))[0] for t in HP.SAVE_TABLES}
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def _open_type_fit(self):
+        """Open Player Type Fit with the statistics of the open save (read once per load of the save, in the background); when they cannot be read the window opens with Production counted as 0 and says so."""
+        db = self.model.db_path
+        if HP is None or not PHILOSOPHY_PRODUCTION or not db:
+            PlayerTypeFitDialog(self, self.model)
+            return
+        key = (db, self.model.load_serial)
+        cached = getattr(self, "_production_cache", None)
+        if cached and cached[0] == key:
+            PlayerTypeFitDialog(self, self.model, cached[1])
+            return
+
+        def work():
+            try:
+                return self._read_production_tables(db), ""
+            except Exception as e:                          # the window still opens, with Production counted as 0
+                return None, plain_bridge_error(e)
+
+        def done(result):
+            tables, error = result
+            if key != (self.model.db_path, self.model.load_serial):    # another save was opened meanwhile
+                return
+            data = HP.ProductionData(tables, HP.StatMap.load()) if tables is not None else None
+            if data is not None:
+                self._production_cache = (key, data)
+            PlayerTypeFitDialog(self, self.model, data, error)
+
+        self.run_in_thread_with_busy("Reading the players' statistics...", work, done, error_title="Player Type Fit")
 
     def on_open_game_reference(self):
         if GREF is None:
@@ -17271,7 +17375,7 @@ class App(tk.Tk):
 
     def _philosophy_export(self, boot_ast):
         """The bridge export of the philosophy tables into the cache. Touches no widget: it may run on a background thread."""
-        self.model.run_bridge(["shipped-table-export", "--ast", boot_ast, "--tables", ",".join(PHILOSOPHY_WEIGHT_TABLES + (BODY_WEIGHT_TABLE,) + PHILOSOPHY_SIZE_TABLES),
+        self.model.run_bridge(["shipped-table-export", "--ast", boot_ast, "--tables", ",".join(PHILOSOPHY_WEIGHT_TABLES + (BODY_WEIGHT_TABLE, PHILOSOPHY_PRODUCTION_TABLE) + PHILOSOPHY_SIZE_TABLES),
                                "--out-dir", PHILOSOPHY_CACHE_DIR])
 
     def _philosophy_loaded(self, boot_ast):
