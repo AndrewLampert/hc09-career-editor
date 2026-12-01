@@ -80,9 +80,12 @@ export/import through HC09Editor required.
 - **Toolbar** - *Trade Players (Safe Swap)*, *Sign Free Agent...*, *Player Type Fit...*
   (rebuilds each player's overall under one of the game's team position presets,
   such as Cover 2 or Man Coverage CB, with the game's own formulas, and ranks them; select a
-  player to see his seven grades. It is an estimate: within 1 point of the Evaluate Roster screen
-  for 51 of the 55 readings checked and never more than 3 off (cornerbacks, safeties, defensive
-  tackles); Size is approximated; other positions are unchecked on the screen. The **?** next
+  player to see his seven grades, Production included (worked out from his career and last-season
+  statistics in the open save). It is an estimate: against 436 overalls read from the game's Evaluate
+  Roster screen (all 21 positions, all 81 presets) it is exactly right for 80%, within 1 point for 96%
+  and never more than 4 off; quarterbacks, fullbacks and halfbacks are the least exact, and
+  first-year players before week 1 are not covered (the game shows a stored scouting grade for them).
+  The **?** next
   to the preset list breaks down what the selected preset weights, beside Balanced, and
   *Edit weights...* lets you change any of those weights for the editor's own estimate (for
   example copying Play Recognition, Awareness and Learning from Balanced into the One Gap DT
