@@ -84,9 +84,9 @@ class DataTests(unittest.TestCase):
         "2": {"scope": "season", "expr": "PSOF.suya / PSNG.sgmp"},
     }})
 
-    def data(self, seyr="0", **extra):
+    def data(self, seyr="0", sewn="0", sest="15", **extra):
         tables = {
-            "SEAI": [{"SEYR": seyr}],
+            "SEAI": [{"SEYR": seyr, "SEWN": sewn, "SEST": sest}],
             "PGST": [{"PDGS": "1", "PGBS": "1000"}, {"PDGS": "2", "PGBS": "50"}, {"PDGS": "0", "PGBS": "100"}],
             "PCNG": [{"PGID": "7", "cgmp": "16"}, {"PGID": "8", "cgmp": "0"}],
             "PSNG": [{"PGID": "7", "SEYR": "255", "sgmp": "4"}, {"PGID": "7", "SEYR": "3", "sgmp": "1"}],
@@ -96,10 +96,27 @@ class DataTests(unittest.TestCase):
         tables.update(extra)
         return HP.ProductionData(tables, self.STATS)
 
-    def test_the_season_is_the_last_completed_one(self):
+    def test_the_season_is_the_last_completed_one_until_a_regular_season_week_is_played(self):
         self.assertEqual(self.data("0").season, 255)
         self.assertEqual(self.data("1").season, 0)
         self.assertEqual(self.data("5").season, 4)
+
+    def test_the_season_is_the_current_one_once_a_regular_season_week_has_been_played(self):
+        # read off the game: at the end of the first regular season (SEST 0, SEWN 16, SEYR 0) the Production grades follow season 0, not 255
+        self.assertEqual(self.data("0", "1", "0").season, 0)
+        self.assertEqual(self.data("0", "16", "0").season, 0)
+        self.assertEqual(self.data("3", "9", "0").season, 3)
+        self.assertEqual(self.data("0", "0", "0").season, 255)       # the first regular-season week not yet played (the preseason's statistics do not count)
+        self.assertEqual(self.data("1", "0", "15").season, 0)        # the new league year: the season just finished is the last completed one
+
+    def test_the_offseason_week_counter_does_not_make_it_the_current_season(self):
+        self.assertEqual(self.data("0", "10", "15").season, 255)     # draft day: SEWN is 10 there, SEST 15
+        self.assertEqual(self.data("0", "23", "15").season, 255)
+        self.assertEqual(self.data("0", "0", "9").season, 255)       # the preseason
+
+    def test_a_save_without_the_weeks_played_still_reads_the_last_completed_season(self):
+        d = HP.ProductionData({"SEAI": [{"SEYR": "2"}], "PGST": [{"PDGS": "1", "PGBS": "1"}]}, self.STATS)
+        self.assertEqual(d.season, 1)
 
     def test_a_player_with_no_games_has_value_zero_whatever_the_table_holds(self):
         d = self.data()
@@ -168,6 +185,39 @@ class EstimateTests(unittest.TestCase):
         parts = [(f["OATW"], got["athletic"]), (f["OINW"], got["intangibles"]), (f["OLNW"], got["learning"]), (f["OPTW"], got["potential"]), (f["OPDW"], 40)]
         want = int(sum(w * v for w, v in parts) / sum(w for w, _v in parts))
         self.assertEqual(got["overall"], want)
+
+
+class CareerPhaseTests(EstimateTests):
+    """A player past his development (PCPH 1 or 2) shows his own overall as his potential (read off the game's Evaluate Roster screen)."""
+
+    def row_with(self, phase):
+        r = self.row()
+        r[g.PLAYER_MAX_HARDCODED["PSPD"]] = "99"                  # room to grow: his maximum speed is above his speed now
+        r["PCPH"] = str(phase)
+        return r
+
+    def test_a_developing_player_keeps_the_potential_built_from_his_maximum_ratings(self):
+        grown = g.philosophy_grades(self.row_with(0), self.MODEL, production=40)
+        flat = g.philosophy_grades(self.row(), self.MODEL, production=40)
+        self.assertGreater(grown["potential"], flat["potential"])
+
+    def test_a_player_past_development_has_the_average_of_his_other_grades_as_potential(self):
+        got = g.philosophy_grades(self.row_with(1), self.MODEL, production=40)
+        f = self.MODEL["factors"]
+        parts = [(f["OATW"], got["athletic"]), (f["OINW"], got["intangibles"]), (f["OLNW"], got["learning"]), (f["OPDW"], 40)]
+        self.assertEqual(got["potential"], int(sum(w * v for w, v in parts) / sum(w for w, _v in parts)))
+        self.assertEqual(g.philosophy_grades(self.row_with(2), self.MODEL, production=40)["potential"], got["potential"])
+
+    def test_room_to_grow_makes_no_difference_to_a_player_past_development(self):
+        grown = g.philosophy_grades(self.row_with(2), self.MODEL, production=40)
+        flat = self.row()
+        flat["PCPH"] = "2"
+        self.assertEqual(grown["overall"], g.philosophy_grades(flat, self.MODEL, production=40)["overall"])
+
+    def test_a_save_without_the_phase_column_reads_every_player_as_developing(self):
+        r = self.row_with(0)
+        del r["PCPH"]
+        self.assertEqual(g.philosophy_grades(r, self.MODEL, production=40)["potential"], g.philosophy_grades(self.row_with(0), self.MODEL, production=40)["potential"])
 
 
 class PresetRowsTests(unittest.TestCase):
