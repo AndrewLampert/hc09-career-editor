@@ -11481,6 +11481,8 @@ class PlaybookCopyDialog(tk.Toplevel):
         if not plan.get("new_plays"):
             return ""
         if not plan.get("groups_written", True):
+            if plan.get("groups_unread"):
+                return (" The game's own playbook lists could not be read (locate qkl_boot.ast and refresh the tab), so the copied plays get no play groups and Ask Coach will not suggest them.")
             return " This save has no table for play groups, so Ask Coach will not suggest the copied plays."
         src = self.data.book_label(plan["src"])
         if no_room:
@@ -12121,9 +12123,10 @@ class PlaybookData:
         """Give the plan's new plays the play groups they have in the source playbook (hc09_playgroups.source_rows / copy_rows / share_rows), filed under the target's key (write_key), within the
         room the save's PBAI table has left. Sets plan["rows"]["PBAI"] and: group_plays (plays that got rows), group_no_room (plays left without rows for lack of room), group_no_source (plays the
         source has no rows for), group_rows_left_out (rows that did not fit)."""
-        plan.update({"group_plays": 0, "group_no_room": 0, "group_no_source": 0, "group_rows_left_out": 0, "groups_written": self.can_write_groups})
-        if not self.can_write_groups:
-            return
+        plan.update({"group_plays": 0, "group_no_room": 0, "group_no_source": 0, "group_rows_left_out": 0, "groups_written": self.can_write_groups and bool(self._own_links),
+                     "groups_unread": self.can_write_groups and not self._own_links})
+        if not plan["groups_written"]:
+            return                                               # no table, or the game's own playbook lists (PPPN) are unknown: without them a play the game ships without groups could get some
         tkeys, skeys, wkey = self.group_keys(tgt), self.group_keys(src), self.write_key(tgt)
         per_play = []
         for plyl in dict.fromkeys((r.get("PLYL") or "").strip() for r in plan["rows"]["PGPL"]):

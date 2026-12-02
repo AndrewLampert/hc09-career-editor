@@ -10,7 +10,7 @@ def ai(bokl, plyl, group, prct="10", setl="0"):
     return {"BOKL": bokl, "PBPL": plyl, "SETL": setl, "AIGR": group, "PLYT": "47", "PLF_": "0", "vpos": "0", "prct": prct}
 
 
-def toy(save_pbai=(), with_table=True, extra_plab=()):
+def toy(save_pbai=(), with_table=True, extra_plab=(), with_own_lists=True):
     """Two shipped defensive playbooks. 5: sets 50 (4-3: plays 500, 501) and 51 (Nickel: 510). 6: set 52 (Nickel: 520, 521). The game's groups: 500 in 1 and 2, 501 in 3, 510 in 4 (book 5);
     520 in 7 (weight 40), 1 (10) and 3 (5), 521 in 8 (book 6)."""
     game = {
@@ -35,6 +35,8 @@ def toy(save_pbai=(), with_table=True, extra_plab=()):
     }
     if with_table:
         save["pbai"] = [dict(r) for r in save_pbai]
+    if not with_own_lists:
+        game.pop("pppn")
     return guiHC09.PlaybookData(game, save, [])
 
 
@@ -78,6 +80,20 @@ class CopyTests(unittest.TestCase):
         self.assertFalse(plan["groups_written"])
         data.apply_plan(plan)
         self.assertNotIn("PBAI", data.dirty_tables)
+
+    def test_without_the_games_own_playbook_lists_a_copy_writes_no_groups_and_says_why(self):
+        data = toy(with_own_lists=False)
+        self.assertTrue(data.can_write_groups)
+        plan = data.plan_copy("6", "5", "set", "52")
+        self.assertIsNone(plan["error"])
+        self.assertEqual(plan["rows"]["PBAI"], [])
+        self.assertFalse(plan["groups_written"])
+        self.assertTrue(plan["groups_unread"])
+        data.apply_plan(plan)
+        self.assertNotIn("PBAI", data.dirty_tables)
+        text = guiHC09.PlaybookCopyDialog._groups_text(None, dict(plan, new_plays=1))
+        self.assertIn("could not be read", text)
+        self.assertIn("Ask Coach will not suggest", text)
 
     def test_the_rows_stay_inside_the_room_of_the_save_table(self):
         full = [ai("9", str(1000 + i), "1") for i in range(guiHC09.PLAYBOOK_GROUP_ROWS_FOR_COPIES - 1)]       # one row of room left
