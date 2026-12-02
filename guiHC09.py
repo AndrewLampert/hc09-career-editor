@@ -4395,6 +4395,11 @@ PLAYBOOK_TABLE_HEADERS = {
     "PLCM": ["per1", "dir1", "ply1", "per2", "dir2", "ply2", "per3", "dir3", "ply3", "per4", "dir4", "ply4", "per5", "dir5", "ply5", "PLYL"],
 }
 PLAYBOOK_PLAY_CAP = 200   # in-game limit per playbook (200 offensive or 200 defensive), special teams not counted
+# The most any playbook the game ships has, per side: plays in all (special teams included) and plays in one set. Measured 2026-12-02 on the 43 offensive and 36 defensive playbooks that have a name
+# in the game's list, in a career save the game made. NOT limits the game is known to enforce (a hidden 1,159-play book with a 29-play set is in every career and loads fine): copying past them only
+# warns, because a tester's game crashed after a whole offensive playbook was merged into another (204 plays, a set of 32).
+PLAYBOOK_STOCK_MAX = {"Offense": {"plays": 177, "set_plays": 25}, "Defense": {"plays": 100, "set_plays": 18}}
+PLAYBOOK_SIZE_NOTE = "Playbooks this large have not been tried in the game, and a game crash was reported after a merge of this size."
 def unmarked_plab_row(r):
     """A PLAB row of the profile as the profile has it. _verified_names puts a '*' on the name it SHOWS for a playbook that does not match the career's; that mark is for the screen and must
     never be written into a career's PLAB.BNAM (BNAM_UNMARKED keeps the real name)."""
@@ -11452,13 +11457,18 @@ class PlaybookCopyDialog(tk.Toplevel):
             text += f" ({plan['already']} already there.)"
         if plan["notes"]:
             text += " " + " ".join(plan["notes"])
-        self.lbl_summary.configure(text=text, foreground="")
+        if plan.get("warnings"):
+            text += "\n\nWarning: " + " ".join(plan["warnings"]) + " " + PLAYBOOK_SIZE_NOTE
+        self.lbl_summary.configure(text=text, foreground="#b9770e" if plan.get("warnings") else "")
         self.btn_add.configure(state="normal")
 
     def _add(self):
         if not self._plan or self._plan["error"]:
             return
         plan = self._plan
+        if plan.get("warnings") and not messagebox.askyesno(
+                "Add plays", "\n\n".join(plan["warnings"]) + "\n\n" + PLAYBOOK_SIZE_NOTE + "\n\nAdd them anyway?", icon="warning", parent=self):
+            return
         try:
             n = self.on_apply(plan)
         except ValueError as e:
@@ -11824,7 +11834,7 @@ class PlaybookData:
         source's "Shotgun" sets under your "Gun". Nothing is written until
         apply_plan()."""
         plan = {"src": src, "tgt": tgt, "rows": {t: [] for t in PLAYBOOK_TABLE_HEADERS}, "new_plays": 0, "new_sets": 0,
-                "new_formations": [], "already": 0, "notes": [], "error": None, "plays_after": None, "counted_before": 0}
+                "new_formations": [], "already": 0, "notes": [], "error": None, "plays_after": None, "counted_before": 0, "warnings": []}
         if not src or not tgt or src == tgt:
             plan["error"] = "Pick a different playbook to copy from."
             return plan
@@ -12004,7 +12014,29 @@ class PlaybookData:
         elif plan["plays_after"] > PLAYBOOK_PLAY_CAP and new_counted:
             plan["error"] = (f"This would put {self.book_label(tgt)} at {plan['plays_after']} plays; the game allows "
                              f"{PLAYBOOK_PLAY_CAP} per playbook (special teams not counted).")
+        else:
+            plan["warnings"] = self.size_warnings(tgt, plan["rows"]["PGPL"])
         return plan
+
+    def size_warnings(self, bokl, new_rows):
+        """What adding these PGPL rows to a playbook would make it, when that is bigger than any playbook the game ships (PLAYBOOK_STOCK_MAX): one sentence for the total, one for the sets that would
+        hold more plays than any shipped set. [] when it stays inside, adds nothing, or the side is unknown. A warning only: nothing is refused."""
+        top = PLAYBOOK_STOCK_MAX.get(self.side_of(bokl))
+        if not top or not new_rows:
+            return []
+        name, side = self.book_label(bokl), {"Offense": "offensive", "Defense": "defensive"}[self.side_of(bokl)]
+        out = []
+        total = self.book_play_count.get(bokl, 0) + len(new_rows)
+        if total > top["plays"]:
+            out.append(f"{name} would hold {total} plays (special teams included); no {side} playbook the game ships has more than {top['plays']}.")
+        added = Counter((r.get("SETL") or "").strip() for r in new_rows)
+        big = sorted(((len(self.set_plays.get((bokl, st), [])) + n, st) for st, n in added.items()
+                      if len(self.set_plays.get((bokl, st), [])) + n > top["set_plays"]), reverse=True)
+        if big:
+            shown = ", ".join(f"\"{self.set_label(st)}\" ({n} plays)" for n, st in big[:3])
+            more = f" and {len(big) - 3} more" if len(big) > 3 else ""
+            out.append(f"{'A set' if len(big) == 1 else 'Sets'} would hold more plays than any shipped {side} set (the most is {top['set_plays']}): {shown}{more}.")
+        return out
 
     def apply_plan(self, plan):
         """Append a plan's rows. Refuses (and undoes it) if that would break any
