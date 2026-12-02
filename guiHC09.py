@@ -11666,6 +11666,9 @@ class PlaybookData:
         self._game_group_rows = list(g("pbai"))
         self._stock_group_plays = {(r.get("PBPL") or "").strip() for r in self._game_group_rows}      # plays the game has group rows for: a save row of one of these is a copy's row
         self.can_write_groups = PG is not None and "pbai" in save and bool(self._game_group_rows)    # the save has a PBAI table (an old save may not) and the game's rows are known
+        # Each shipped playbook's own plays: the game's per-playbook play list (PPPN, entry 46) names exactly the 9,133 links of the shipped playbooks (checked 2026-12-02). 520 of those plays have NO group
+        # rows on purpose (HB Draw, QB Sneak ... in some playbooks): the editor never gives a playbook's own play groups, it only gives copied plays the groups they had where they came from.
+        self._own_links = {((r.get("BOKL") or "").strip(), (r.get("PLYL") or "").strip()) for r in g("pppn")}
 
         # The content tables are kept as editable row lists; everything
         # below is an index over them, rebuilt after each edit.
@@ -12081,8 +12084,8 @@ class PlaybookData:
         play (the one with the most groups for it; the lowest id on a tie), within the room the save's table has. A plan for apply_plan(): rows PBAI only, plus plays_without (how many plays had
         none), group_plays / group_no_room / group_no_source / group_rows_left_out as for a copy."""
         plan = {"rows": {t: [] for t in PLAYBOOK_TABLE_HEADERS}, "error": None, "plays_without": 0, "group_plays": 0, "group_no_room": 0, "group_no_source": 0, "group_rows_left_out": 0}
-        if not self.can_write_groups:
-            plan["error"] = ("This save has no table for play groups (or the game's own groups could not be read: locate qkl_boot.ast and refresh the tab), so nothing can be given."
+        if not self.can_write_groups or not self._own_links:
+            plan["error"] = ("This save has no table for play groups (or the game's own groups and playbook lists could not be read: locate qkl_boot.ast and refresh the tab), so nothing can be given."
                              if PG is not None else "hc09_playgroups.py is missing next to the editor.")
             return plan
         side, keys, wkey = self.side_of(bokl), self.group_keys(bokl), self.write_key(bokl)
@@ -12093,8 +12096,8 @@ class PlaybookData:
                 by_play[p][b] += 1
         per_play = []
         for plyl in sorted(self.book_play_ids(bokl), key=lambda v: (len(v), v)):
-            if any((k, plyl) in self.play_groups for k in keys):
-                continue
+            if any((k, plyl) in self.play_groups or (k, plyl) in self._own_links for k in keys):
+                continue                                         # it has groups, or it is one of the playbook's own plays (some of which the game leaves without groups on purpose)
             plan["plays_without"] += 1
             books = by_play.get(plyl)
             if not books:
@@ -12124,8 +12127,8 @@ class PlaybookData:
         tkeys, skeys, wkey = self.group_keys(tgt), self.group_keys(src), self.write_key(tgt)
         per_play = []
         for plyl in dict.fromkeys((r.get("PLYL") or "").strip() for r in plan["rows"]["PGPL"]):
-            if any((k, plyl) in self.play_groups for k in tkeys):
-                continue                                         # the target already has rows for it (its own play, or one copied in before)
+            if any((k, plyl) in self.play_groups or (k, plyl) in self._own_links for k in tkeys):
+                continue                                         # the target already has rows for it (one copied in before), or it is the target's own play (the game decides its groups)
             rows = PG.source_rows(self._game_group_rows, skeys, plyl) or PG.source_rows(self.tables["PBAI"], skeys, plyl)
             if rows:
                 per_play.append(PG.copy_rows(rows, wkey))

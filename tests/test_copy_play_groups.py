@@ -22,6 +22,7 @@ def toy(save_pbai=(), with_table=True, extra_plab=()):
                  {"SETL": "52", "PLYL": "520", "name": "Nickel Blitz", "PLYT": "47"}, {"SETL": "52", "PLYL": "521", "name": "Nickel Zone", "PLYT": "47"}],
         "pbai": [ai("5", "500", "1"), ai("5", "500", "2"), ai("5", "501", "3"), ai("5", "510", "4"),
                  ai("6", "520", "1", "10"), ai("6", "520", "7", "40"), ai("6", "520", "3", "5"), ai("6", "521", "8", "2")],
+        "pppn": [{"BOKL": b, "PLYL": p, "PPPM": ""} for b, p in (("5", "500"), ("5", "501"), ("5", "510"), ("6", "520"), ("6", "521"))],     # the playbooks' own plays
     }
     save = {
         "pgfm": [{"BOKL": "5", "PBFM": "200", "SRFM": "200"}, {"BOKL": "5", "PBFM": "201", "SRFM": "201"}, {"BOKL": "6", "PBFM": "201", "SRFM": "201"}],
@@ -180,6 +181,23 @@ class RepairTests(unittest.TestCase):
         data.apply_plan(data.plan_book_groups("5"))
         self.assertEqual(data.play_groups[("5", "521")], {"8"})
         self.assertIn("already has play groups", data.plan_book_groups("5")["error"])
+
+    def test_an_own_play_the_game_leaves_without_groups_is_left_alone(self):
+        data = self.old_copy()
+        data._own_links.add(("5", "520"))                           # as if 520 were one of the playbook's own plays (shipped without groups)
+        plan = data.plan_book_groups("5")
+        self.assertEqual([r["PBPL"] for r in plan["rows"]["PBAI"]], ["521"])
+
+    def test_without_the_games_playbook_lists_the_repair_is_refused(self):
+        data = self.old_copy()
+        data._own_links = set()
+        self.assertIsNotNone(data.plan_book_groups("5")["error"])
+
+    def test_a_copy_gives_no_groups_to_a_play_that_is_the_targets_own(self):
+        data = toy()
+        data._own_links.add(("5", "521"))
+        plan = data.plan_copy("6", "5", "set", "52")
+        self.assertEqual({r["PBPL"] for r in plan["rows"]["PBAI"]}, {"520"})
 
     def test_a_full_table_is_refused_with_the_reason(self):
         data = self.old_copy()
