@@ -187,6 +187,39 @@ class EstimateTests(unittest.TestCase):
         self.assertEqual(got["overall"], want)
 
 
+class CareerPhaseTests(EstimateTests):
+    """A player past his development (PCPH 1 or 2) shows his own overall as his potential (read off the game's Evaluate Roster screen)."""
+
+    def row_with(self, phase):
+        r = self.row()
+        r[g.PLAYER_MAX_HARDCODED["PSPD"]] = "99"                  # room to grow: his maximum speed is above his speed now
+        r["PCPH"] = str(phase)
+        return r
+
+    def test_a_developing_player_keeps_the_potential_built_from_his_maximum_ratings(self):
+        grown = g.philosophy_grades(self.row_with(0), self.MODEL, production=40)
+        flat = g.philosophy_grades(self.row(), self.MODEL, production=40)
+        self.assertGreater(grown["potential"], flat["potential"])
+
+    def test_a_player_past_development_has_the_average_of_his_other_grades_as_potential(self):
+        got = g.philosophy_grades(self.row_with(1), self.MODEL, production=40)
+        f = self.MODEL["factors"]
+        parts = [(f["OATW"], got["athletic"]), (f["OINW"], got["intangibles"]), (f["OLNW"], got["learning"]), (f["OPDW"], 40)]
+        self.assertEqual(got["potential"], int(sum(w * v for w, v in parts) / sum(w for w, _v in parts)))
+        self.assertEqual(g.philosophy_grades(self.row_with(2), self.MODEL, production=40)["potential"], got["potential"])
+
+    def test_room_to_grow_makes_no_difference_to_a_player_past_development(self):
+        grown = g.philosophy_grades(self.row_with(2), self.MODEL, production=40)
+        flat = self.row()
+        flat["PCPH"] = "2"
+        self.assertEqual(grown["overall"], g.philosophy_grades(flat, self.MODEL, production=40)["overall"])
+
+    def test_a_save_without_the_phase_column_reads_every_player_as_developing(self):
+        r = self.row_with(0)
+        del r["PCPH"]
+        self.assertEqual(g.philosophy_grades(r, self.MODEL, production=40)["potential"], g.philosophy_grades(self.row_with(0), self.MODEL, production=40)["potential"])
+
+
 class PresetRowsTests(unittest.TestCase):
     def setUp(self):
         self.saved = (dict(g.PHILOSOPHY_PRODUCTION), dict(g.PHILOSOPHY_CUSTOM))

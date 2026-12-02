@@ -1344,7 +1344,7 @@ def safe_int(s):
 # How close Est. OVR is to the overall the game shows, against readings taken from the game's Evaluate Roster screen (5 saved careers, all 81 presets, 21 positions; first-year players before week 1 left
 # out, because the game shows their stored scouting grade instead): the ONE place the figures are written. The window's help text and estimate_philosophy_overall's docstring refer to them, and the
 # external test production_test.py recomputes them from the readings and fails when they differ. Change them here when a formula is refined or more is checked.
-EST_OVR_ACCURACY = {"readings": 436, "careers": 5, "exact": 353, "within_1": 423, "max_off": 4, "mean_miss": 0.24, "least_exact": "QB, FB and HB"}
+EST_OVR_ACCURACY = {"readings": 436, "careers": 5, "exact": 411, "within_1": 435, "max_off": 2, "mean_miss": 0.06, "least_exact": "Kickers, halfbacks and strong safeties"}
 # Where the game data read from the game's files is cached (gitignored). HC09_CACHE_DIR moves it, so that several copies of the editor (the tests, run side by side) do not wipe each other's data.
 GAMEDATA_CACHE = os.environ.get("HC09_CACHE_DIR") or os.path.join(os.path.dirname(os.path.abspath(__file__)), ".hc09_gamedata_cache")
 PHILOSOPHY_CACHE_DIR = os.path.join(GAMEDATA_CACHE, "philosophies")
@@ -1376,6 +1376,7 @@ PHILOSOPHY_BODY_COLS = {"HDWC": "PHDX", "LAWC": "PLAX", "RAWC": "PRAX", "TOWC": 
 # exactly and 94% within 1, against 51% / 87% with the maximum alone)
 PHILOSOPHY_BODY_CURRENT_COLS = {"HDWC": "PHDC", "LAWC": "PLAC", "RAWC": "PRAC", "TOWC": "PTRC", "LLWC": "PLLC", "RLWC": "PRLc"}
 DURABILITY_CURRENT_SHARE = 1.0 / 3.0
+PLAYER_CAREER_PHASE = "PCPH"      # 0 while a player is still developing, 1 and 2 after (3 bits)
 # (label, the team philosophy field that holds the preset, the PPOS values of the players it applies to)
 PHILOSOPHY_GROUPS = [
     ("QB", "QBPP", {"0"}), ("HB", "HBPP", {"1"}), ("FB", "FBPP", {"2"}), ("WR", "WRPP", {"3"}), ("TE", "TEPP", {"4"}),
@@ -1731,7 +1732,12 @@ def philosophy_grades(row, model, ppos=None, production=None):
         ("OLNW", safe_int(row.get(PLAYER_MAX_HARDCODED["PLRN"], ""))),
         ("OATW", _floor_grade(_weighted_rating_average(row, model["athletic"], use_max=True))),
         ("ODRW", durability), ("OSZW", size)]))
-    parts = [("OATW", athletic), ("OINW", intangibles), ("OLNW", learning), ("ODRW", durability), ("OPTW", potential), ("OSZW", size)]
+    others = [("OATW", athletic), ("OINW", intangibles), ("OLNW", learning), ("ODRW", durability), ("OSZW", size)]
+    if (safe_int(row.get(PLAYER_CAREER_PHASE, "")) or 0) >= 1:
+        # A player past his development (PCPH 1 or 2) shows his own overall as his potential: the Potential grade is the average of the other grades, so it adds nothing to the overall
+        # (read off Evaluate Roster: PCPH 0 -> the grade built from the maximum ratings, 113 of 125 exactly; PCPH 1 or 2 -> his overall, 67 of 97 exactly, the rest within 3)
+        potential = _floor_grade(combine(others + [("OPDW", production)]) if production is not None else combine(others, extra_weight=f["OPDW"]))
+    parts = others[:4] + [("OPTW", potential)] + others[4:]
     if production is not None:                                       # the Potential grade above does not count Production
         overall = _floor_grade(combine(parts + [("OPDW", production)]))
     else:
