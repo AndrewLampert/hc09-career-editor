@@ -37,8 +37,8 @@ export/import through HC09Editor required.
   **add plays** to your team's playbook by copying a play, a whole set or a whole
   formation from another one (200-play limit per playbook, special teams not counted;
   plays made in-game are never copied; a copy that would make a playbook bigger than any the game
-  ships, or a set hold more plays than any shipped set, warns and asks first; Ask Coach only ever suggests
-  a playbook's own plays, never copied ones). The plays list marks the playbook's **preset audibles**
+  ships, or a set hold more plays than any shipped set, warns and asks first; each copied play also gets
+  the play groups it has in the playbook it comes from, which is what Ask Coach picks from: **not yet tried in the game**). The plays list marks the playbook's **preset audibles**
   (#1-#5, in colour, from the game's own lists; a custom playbook shows those of the playbook it is based on).
   A team's playbook is its head coach's (the one chosen
   at New Career Playbook Select); the coordinators' are listed beside it. Offense and Defense
@@ -53,6 +53,7 @@ export/import through HC09Editor required.
   of the tab) makes a career you already have hold the profile's version of the selected custom playbook: its row, its plays and the definitions of its custom plays, the career's other playbooks left
   as they are, with a backup of the career. **Not tried in the game yet.**
   **Remove selected plays** (bottom of the tab) takes plays out of a playbook, default books included: select the playbook, select the plays in the plays list (Ctrl+click or Shift+click for several) and press it. A set left with no plays goes with them, and a formation left with no sets, so the playbook keeps the structure every stock playbook has; special teams plays (kickoffs, punts, returns) stay, the game needs them. It also **refuses a removal that would leave one of the game's play groups with no play** (every shipped playbook has a play in each of the 26 defensive and 32 offensive groups; a tester who removed all the dime plays of a playbook got Ask Coach with the players standing in the huddle and nothing run, in the game and in Xenia): the message names the groups and the plays to keep one of. Like Add plays it changes **this save** (Save to File writes it; the editor checks the file afterwards and puts the backup back if it does not pass); a new career copies its playbooks from your profile, which this does not change. Checked on a copy of a real career (the save reads back with fewer rows and passes the bridge's structure check); **not yet tried in the game**.
+  **Give copied plays their groups** (beside it) is for plays copied with an older editor: Ask Coach only suggests plays that are in the playbook's play groups, and copies used to add none. It gives every play of the selected playbook that has no groups (and that the game does not ship in that playbook: some of the game's own plays have none on purpose) the groups it has in a shipped playbook of the same side, after asking. A save has room for 300 play-group rows in all; copies and this button leave 30 for the game and say how many plays got theirs when there is not room for all. Checked on copies of real careers; **not yet tried in the game**.
   **Set personnel...** lists the game's own sets with their personnel (11, 10, 00, 4-3-4, ...) and
   changes a set's slot positions, e.g. a fifth receiver into a tight end, one set or many with a
   bulk rule, with player names from your team's depth chart if a save is loaded. Unlike everything
