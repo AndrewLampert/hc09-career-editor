@@ -111,6 +111,11 @@ except ImportError:
     PS = None
 
 try:
+    import hc09_playgroups as PG      # the game's play groups (PBAI): Remove selected plays refuses to empty one; without it that check is missing
+except ImportError:
+    PG = None
+
+try:
     import hc09_detect          # finds RPCS3's saves and the game's files (next to this file); the editor still runs without it
 except ImportError:
     hc09_detect = None
@@ -4352,6 +4357,8 @@ PLAYBOOK_CACHE_DIR = os.path.join(GAMEDATA_CACHE, "playbooks")
 PLAYBOOK_NAME_FILES = ("plab.csv", "pbfm.csv", "setl.csv", "pbpl.csv")
 PROFILE_RETRY_SECONDS = 120              # a profile save that could not be read is not tried again for this long (unless the file changes)
 PLAYBOOK_PLAYNAMES_FILE = "pppn.csv"     # the names each playbook gives its plays (PPPN); optional: without it the master names are shown
+PLAYBOOK_GROUPS_FILE = "pbai.csv"        # the game's play groups per playbook (PBAI.AIGR); optional: without it Remove selected plays cannot check that every group keeps a play (hc09_playgroups.py)
+PLAYBOOK_GROUPS_MARKER = "pbai-source.json"
 PLAYBOOK_SAVE_TABLES = ["PGPL", "PGFM", "PGSS", "PGSL", "PBPL", "SETL", "PLAB", "SETP", "SETG", "SGFF", "PLYS", "PLPD", "PLRD", "PLCM"]
 PLAYBOOK_LINK_TABLES = ("PGPL", "PGSL", "PGSS", "PGFM")        # what puts plays and formations into a career's playbooks: without them the Playbooks tab has nothing to list
 
@@ -11615,6 +11622,7 @@ class PlaybookData:
         self.tables = {name: list(v(name.lower())) for name in PLAYBOOK_TABLE_HEADERS}
         self.dirty_tables = set()
         self._index_structure()
+        self.play_groups = PG.index_rows(g("pbai"), v("pbai")) if PG is not None else {}          # {(BOKL, PLYL): {play group}}: the game's own rows, then the save's (its custom plays)
 
         self.set_usage(coaches)
 
@@ -12094,6 +12102,45 @@ class PlaybookData:
                     })
         return sorted(warnings, key=lambda w: (int(w["book"]), int(w["set"])))
 
+    def group_keys(self, bokl):
+        """The playbook keys whose PBAI rows (play groups) describe this playbook's plays: itself and, for a custom playbook, the shipped playbook it is based on (PLAB.PBPR)."""
+        keys = [bokl]
+        for r in list(self.tables["PLAB"]) + list(self.profile_plab.values()):
+            if (r.get("PBGI") or "").strip() == bokl:
+                parent = (r.get("PBPR") or "").strip()
+                if parent and parent != "0" and parent not in keys:
+                    keys.append(parent)
+        return keys
+
+    def book_play_ids(self, bokl, excluding=()):
+        """The play ids in a playbook, leaving out the (SETL, PLYL) pairs in excluding."""
+        gone = set(excluding)
+        return {pl for (b, st), plays in self.set_plays.items() if b == bokl for pl, _pltp in plays if (st, pl) not in gone}
+
+    def emptied_groups(self, bokl, gone):
+        """The play groups that taking the (SETL, PLYL) pairs in gone out of the playbook would leave with no play: {group: [the plays taken out that were in it]}. {} when none (also when the game's
+        groups are not known for this playbook: then nothing can be said)."""
+        if PG is None or not self.play_groups:
+            return {}
+        return PG.emptied_by(self.play_groups, self.group_keys(bokl), self.book_play_ids(bokl), self.book_play_ids(bokl, excluding=gone))
+
+    def groups_known(self, bokl):
+        """Does the editor know the game's play groups for this playbook (so that a removal can be checked)?"""
+        return PG is not None and any(b in PG.books_in(self.play_groups) for b in self.group_keys(bokl))
+
+    def emptied_groups_text(self, bokl, emptied):
+        """The refusal for a removal that would empty play groups, in words: which groups, and which of the plays being removed to keep."""
+        total = len(PG.all_groups(self.play_groups, self.group_keys(bokl)))
+        set_of = {pl: st for (b, st), plays in self.set_plays.items() if b == bokl for pl, _pltp in plays}
+        lines = []
+        for g, plays in list(emptied.items())[:3]:
+            names = [self.play_label(set_of.get(p, ""), p, bokl) for p in plays[:4]]
+            lines.append(f"  - group {g}: keep at least one of " + ", ".join(names) + (f" (and {len(plays) - 4} more)" if len(plays) > 4 else ""))
+        more = len(emptied) - len(lines)
+        return (f"Nothing was removed. That would leave {self.book_label(bokl)} with no play at all in {len(emptied)} of the game's {total} play groups:\n\n" + "\n".join(lines) + (f"\n  - and {more} more group{'s' if more != 1 else ''}" if more > 0 else "")
+                + "\n\nEvery playbook the game ships has at least one play in each group, and the game picks its plays (Ask Coach among them) from those groups: with a group empty, the players can stand in the huddle "
+                  "and nothing is run (a tester who removed all the dime plays got exactly that). Keep one play of each group named above (deselect it in the list) and remove the rest.")
+
     def plan_remove(self, bokl, keys):
         """What taking plays out of a playbook would remove. keys: [(SETL, PLYL)]. The plan's "rows" say which rows of PGPL go, and, so that the playbook keeps the structure every stock playbook has
         (every set has plays, every formation has sets), the PGSS / PGSL rows of a set left with no plays and the PGFM row of a formation left with no sets. Special teams plays are never removed
@@ -12114,6 +12161,12 @@ class PlaybookData:
         plan["plays"] = gone
         if not gone:
             plan["error"] = ("Special teams plays (kickoffs, punts, returns, and anything under a formation the game's files do not name) cannot be removed: the game needs them." if plan["special"] else "Nothing to remove: those plays are not in this playbook.")
+            return plan
+        plan["groups_checked"] = self.groups_known(bokl)           # False: the game's play groups could not be read, so the removal could not be checked against them
+        emptied = self.emptied_groups(bokl, gone)
+        if emptied:
+            plan["groups"] = emptied
+            plan["error"] = self.emptied_groups_text(bokl, emptied)
             return plan
         plan["rows"]["PGPL"] = [(bokl, s, p) for s, p in gone]
         by_set = defaultdict(set)
@@ -13960,10 +14013,13 @@ class App(tk.Tk):
                     if boot_ast and self._playbook_names_cached(boot_ast) else {})
             if self._ensure_book_play_names(boot_ast):
                 game["pppn"] = read_csv_dicts(os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_PLAYNAMES_FILE))
+            if self._ensure_book_groups(boot_ast):
+                game["pbai"] = read_csv_dicts(os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_GROUPS_FILE))
             tmp = tempfile.mkdtemp(prefix="hc09_playbooks_")
             try:
-                self.model.run_bridge(["export", "--db", db_path, "--out", tmp, "--tables", ",".join(PLAYBOOK_SAVE_TABLES)])
+                self.model.run_bridge(["export", "--db", db_path, "--out", tmp, "--tables", ",".join(PLAYBOOK_SAVE_TABLES + ["PBAI"])])     # PBAI: the groups of the save's own (custom) plays
                 save = {t.lower(): read_csv_dicts(os.path.join(tmp, t.lower() + ".csv")) for t in PLAYBOOK_SAVE_TABLES}
+                save["pbai"] = read_csv_dicts(os.path.join(tmp, "pbai.csv")) if os.path.isfile(os.path.join(tmp, "pbai.csv")) else []
                 absent = [t for t in PLAYBOOK_SAVE_TABLES if not os.path.isfile(os.path.join(tmp, t.lower() + ".csv"))]
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -14177,6 +14233,31 @@ class App(tk.Tk):
             self._book_names_failure = "the playbook play-name cache could not be tied to its source archive"
             return False
         return True
+
+    def _ensure_book_groups(self, boot_ast=""):
+        """Best effort: cache the game's PBAI (which play group each play of each playbook is in) for the selected qkl_boot.ast revision, as the play names are. True when the cache is there and belongs to
+        that revision; False when it cannot be read (Remove selected plays then cannot check the groups and says so)."""
+        path = os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_GROUPS_FILE)
+        boot_ast = boot_ast or self.ui_prefs.get("boot_ast_path") or ""
+        if PG is None or not (boot_ast and os.path.isfile(boot_ast)):
+            return False
+        marker = os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_GROUPS_MARKER)
+        if os.path.isfile(path) and os.path.getsize(path) > 200 and self._playbook_cache_matches(boot_ast, PLAYBOOK_GROUPS_MARKER):
+            return True
+        for stale in (marker, path):
+            try:
+                os.remove(stale)
+            except OSError:
+                pass
+        try:
+            res = self.model.run_bridge(["shipped-table-export", "--ast", boot_ast, "--tables", "PBAI", "--require-fields", ",".join(PG.REQUIRED_COLUMNS), "--require-rows",
+                                         "--out-dir", PLAYBOOK_CACHE_DIR])
+        except Exception:
+            return False
+        if not (bool(res.get("records")) and os.path.isfile(path) and os.path.getsize(path) > 200):
+            return False
+        stamp = self._playbook_source_stamp(boot_ast)
+        return bool(stamp) and write_json_atomic(marker, stamp)
 
     def _pb_selected_tid(self):
         name = self.pb_team_var.get()
@@ -14446,7 +14527,7 @@ class App(tk.Tk):
             return
         plan = data.plan_remove(book[0], [tuple(iid.split(":")) for iid in picked])
         if plan["error"]:
-            messagebox.showinfo("Playbooks", plan["error"])
+            (messagebox.showwarning if plan.get("groups") else messagebox.showinfo)("Playbooks", plan["error"])
             return
         name, n = data.book_label(book[0]), len(plan["plays"])
         extra = []
@@ -14459,7 +14540,8 @@ class App(tk.Tk):
             skipped.append(f"{len(plan['special'])} special teams play{'s' if len(plan['special']) != 1 else ''} stay (the game needs them)")
         if plan["missing"]:
             skipped.append(f"{plan['missing']} not in the playbook")
-        detail = "\n".join(part for part in ("; ".join(extra) + "." if extra else "", "; ".join(skipped) + "." if skipped else "") if part)
+        unchecked = "" if plan.get("groups_checked", True) else "The game's play groups could not be read, so the editor could not check that every group keeps a play: keep at least a few plays of each kind (run, pass, blitz, prevent)."
+        detail = "\n".join(part for part in ("; ".join(extra) + "." if extra else "", "; ".join(skipped) + "." if skipped else "", unchecked) if part)
         if not messagebox.askyesno("Remove plays", f"Take {n} play{'s' if n != 1 else ''} out of {name}?\n\n" + (detail + "\n\n" if detail else "")
                                    + f"{name} goes from {plan['counted_before']} to {plan['counted_after']} plays. " + (
                 "This changes your PROFILE (Save to File writes it, and keeps a backup): every new career that picks this playbook starts without these plays; careers you already have keep theirs."
@@ -16745,7 +16827,7 @@ class App(tk.Tk):
     def _forget_playbook_names(self, keep_data=False):
         """The cached copy of the playbook names, sets, formations and plays is out of date (the game files were written: a rename, an added play, a changed play, put back): the Playbooks tab
         reads all of it again from the game files at its next use."""
-        for name in PLAYBOOK_NAME_FILES + (PLAYBOOK_PLAYNAMES_FILE, "playbook-source.json", "pppn-source.json"):
+        for name in PLAYBOOK_NAME_FILES + (PLAYBOOK_PLAYNAMES_FILE, "playbook-source.json", "pppn-source.json", PLAYBOOK_GROUPS_FILE, PLAYBOOK_GROUPS_MARKER):
             try:
                 os.remove(os.path.join(PLAYBOOK_CACHE_DIR, name))
             except OSError:
