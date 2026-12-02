@@ -88,10 +88,10 @@ class PlaybookDataTests(unittest.TestCase):
 
 
 class WordingTests(unittest.TestCase):
-    def test_the_copy_window_says_copied_plays_are_not_suggested_by_ask_coach(self):
+    def test_the_copy_window_says_copied_plays_get_the_groups_ask_coach_picks_from(self):
         note = guiHC09.PLAYBOOK_COPY_ASK_COACH_NOTE
         self.assertIn("Ask Coach", note)
-        self.assertIn("own plays", note)
+        self.assertIn("play groups", note)
 
 
 if __name__ == "__main__":

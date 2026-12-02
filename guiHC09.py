@@ -4395,17 +4395,22 @@ PLAYBOOK_TABLE_HEADERS = {
     "PLPD": ["per1", "rcv1", "per2", "rcv2", "per3", "rcv3", "per4", "rcv4", "per5", "rcv5", "PLYL"],
     "PLRD": ["PLYL", "hole"],
     "PLCM": ["per1", "dir1", "ply1", "per2", "dir2", "ply2", "per3", "dir3", "ply3", "per4", "dir4", "ply4", "per5", "dir5", "ply5", "PLYL"],
+    # the play groups (what Ask Coach picks from) of plays copied in from another playbook: the copy gives each such play the rows it has in the playbook it came from (hc09_playgroups.copy_rows)
+    "PBAI": ["BOKL", "PBPL", "SETL", "AIGR", "PLYT", "PLF_", "vpos", "prct"],
 }
+PLAYBOOK_GROUP_ROWS_CAP = 300   # a career's or profile's PBAI table has room for 300 rows in all (measured 2026-12-02 on PS3 and Xbox careers and a profile); the bridge refuses a table past its room
+PLAYBOOK_GROUP_ROWS_KEEP_FREE = 30   # left for the rows the game writes itself (3 per play made in the game): copies never fill the table to the last row
+PLAYBOOK_GROUP_ROWS_FOR_COPIES = PLAYBOOK_GROUP_ROWS_CAP - PLAYBOOK_GROUP_ROWS_KEEP_FREE
 PLAYBOOK_PLAY_CAP = 200   # in-game limit per playbook (200 offensive or 200 defensive), special teams not counted
 # The most any playbook the game ships has, per side: plays in all (special teams included) and plays in one set. Measured 2026-12-02 on the 43 offensive and 36 defensive playbooks that have a name
 # in the game's list, in a career save the game made. NOT limits the game is known to enforce (a hidden 1,159-play book with a 29-play set is in every career and loads fine): copying past them only
 # warns, because a tester's game crashed after a whole offensive playbook was merged into another (204 plays, a set of 32).
 PLAYBOOK_STOCK_MAX = {"Offense": {"plays": 177, "set_plays": 25}, "Defense": {"plays": 100, "set_plays": 18}}
 PLAYBOOK_SIZE_NOTE = "Playbooks this large have not been tried in the game, and a game crash was reported after a merge of this size."
-# A tester's finding (2026-12-02): Ask Coach only ever suggests a playbook's OWN plays (those the game's PBAI lists for it), so a play copied in from another playbook is never among its suggestions,
-# and a playbook whose own plays of some kind were all removed cannot be repaired by copying that kind back from another playbook.
-PLAYBOOK_COPY_ASK_COACH_NOTE = ("Copied plays can be called from the play list, but Ask Coach never suggests them: it only suggests a playbook's own plays, so copying plays in does not make up for "
-                                "that playbook's own plays taken out.")
+# A tester's finding (2026-12-02): Ask Coach only ever suggests plays that have play-group rows (PBAI) for the playbook, and a copy used to add none, so copied plays were never suggested. The copy
+# now writes those rows into the save (cloned from the playbook the play comes from), within the room the save's table has.
+PLAYBOOK_COPY_ASK_COACH_NOTE = ("Each copied play also gets the play groups it has in the playbook it comes from: those are what Ask Coach picks from. A save has room for "
+                                f"{PLAYBOOK_GROUP_ROWS_CAP} play-group rows in all ({PLAYBOOK_GROUP_ROWS_KEEP_FREE} of them left for the game); when a copy needs more, it says how many plays got theirs.")
 def unmarked_plab_row(r):
     """A PLAB row of the profile as the profile has it. _verified_names puts a '*' on the name it SHOWS for a playbook that does not match the career's; that mark is for the screen and must
     never be written into a career's PLAB.BNAM (BNAM_UNMARKED keeps the real name)."""
@@ -11464,10 +11469,35 @@ class PlaybookCopyDialog(tk.Toplevel):
             text += f" ({plan['already']} already there.)"
         if plan["notes"]:
             text += " " + " ".join(plan["notes"])
+        text += self._groups_text(plan)
         if plan.get("warnings"):
             text += "\n\nWarning: " + " ".join(plan["warnings"]) + " " + PLAYBOOK_SIZE_NOTE
-        self.lbl_summary.configure(text=text, foreground="#b9770e" if plan.get("warnings") else "")
+        self.lbl_summary.configure(text=text, foreground="#b9770e" if plan.get("warnings") or plan.get("group_no_room") else "")
         self.btn_add.configure(state="normal")
+
+    def _groups_text(self, plan):
+        """What the copy does for Ask Coach: the play groups it gives the copied plays (and how many it had no room for). '' when it copies no new play."""
+        got, no_room, no_source = plan.get("group_plays", 0), plan.get("group_no_room", 0), plan.get("group_no_source", 0)
+        if not plan.get("new_plays"):
+            return ""
+        if not plan.get("groups_written", True):
+            if plan.get("groups_unread"):
+                return (" The game's own playbook lists could not be read (locate qkl_boot.ast and refresh the tab), so the copied plays get no play groups and Ask Coach will not suggest them.")
+            return " This save has no table for play groups, so Ask Coach will not suggest the copied plays."
+        src = self.data.book_label(plan["src"])
+        if no_room:
+            return (f" The save has room for the play groups of {got} of the {got + no_room} copied plays ({PLAYBOOK_GROUP_ROWS_CAP} rows in all, {PLAYBOOK_GROUP_ROWS_KEEP_FREE} of them left for the game): the other {no_room} can be called from the "
+                    "play list, but Ask Coach will not suggest them.")
+        text = ""
+        if got == 1:
+            text = f" The copied play gets the play groups it has in {src}, so Ask Coach can suggest it."
+        elif got:
+            text = f" The {got} copied plays get the play groups they have in {src}, so Ask Coach can suggest them."
+        if got and plan.get("group_rows_left_out"):
+            text += " The save had no room for all their groups, so some got only their main ones."
+        if no_source:
+            text += f" {no_source} of them {'has' if no_source == 1 else 'have'} no play groups in {src}, so Ask Coach will not suggest {'it' if no_source == 1 else 'them'}."
+        return text
 
     def _add(self):
         if not self._plan or self._plan["error"]:
@@ -11634,12 +11664,19 @@ class PlaybookData:
             if name and bokl and plyl:
                 self.book_play_name[(bokl, plyl)] = name
 
-        # The four content tables are kept as editable row lists; everything
+        # The play groups: the game's own rows (master PBAI) and the save's (its custom plays' rows, and the rows a copy gives the plays it copies, kept in self.tables["PBAI"]).
+        self._game_group_rows = list(g("pbai"))
+        self._stock_group_plays = {(r.get("PBPL") or "").strip() for r in self._game_group_rows}      # plays the game has group rows for: a save row of one of these is a copy's row
+        self.can_write_groups = PG is not None and "pbai" in save and bool(self._game_group_rows)    # the save has a PBAI table (an old save may not) and the game's rows are known
+        # Each shipped playbook's own plays: the game's per-playbook play list (PPPN, entry 46) names exactly the 9,133 links of the shipped playbooks (checked 2026-12-02). 520 of those plays have NO group
+        # rows on purpose (HB Draw, QB Sneak ... in some playbooks): the editor never gives a playbook's own play groups, it only gives copied plays the groups they had where they came from.
+        self._own_links = {((r.get("BOKL") or "").strip(), (r.get("PLYL") or "").strip()) for r in g("pppn")}
+
+        # The content tables are kept as editable row lists; everything
         # below is an index over them, rebuilt after each edit.
         self.tables = {name: list(v(name.lower())) for name in PLAYBOOK_TABLE_HEADERS}
         self.dirty_tables = set()
         self._index_structure()
-        self.play_groups = PG.index_rows(g("pbai"), v("pbai")) if PG is not None else {}          # {(BOKL, PLYL): {play group}}: the game's own rows, then the save's (its custom plays)
         self.audibles = PG.audible_index(g("pbau")) if PG is not None else {}                      # {BOKL: {PLYL: slot 1-5}}: each shipped playbook's preset audibles (PBAU)
 
         self.set_usage(coaches)
@@ -11747,6 +11784,23 @@ class PlaybookData:
             self.play_books[(st, pl)].add(b)
             self.book_play_count[b] += 1
         self._infer_sides()
+        self._refresh_groups()
+
+    def _refresh_groups(self):
+        """play_groups: {(BOKL, PLYL): {group}} over the game's rows and the save's, what a play is in now (a copied play counts once the copy gave it rows). expected_groups: the same without the
+        rows copies wrote, so that the groups a playbook is expected to cover are its own (a copy never makes a group 'required')."""
+        if PG is None:
+            self.play_groups, self.expected_groups = {}, {}
+            return
+        own = self.tables.get("PBAI", [])
+        self.play_groups = PG.index_rows(self._game_group_rows, own)
+        self.expected_groups = PG.index_rows(self._game_group_rows, [r for r in own if (r.get("PBPL") or "").strip() not in self._stock_group_plays])
+
+    def write_key(self, bokl):
+        """The playbook key a copy files a play's group rows under: the playbook itself, or for a custom playbook the shipped one it is based on (PLAB.PBPR), as the game does for the plays made in it
+        and as the editor's practice fix does (checked in the game for custom plays)."""
+        keys = self.group_keys(bokl)
+        return keys[1] if len(keys) > 1 else bokl
 
     def _infer_sides(self):
         """Playbooks that have no row in the game's playbook list (custom ones)
@@ -12024,7 +12078,70 @@ class PlaybookData:
                              f"{PLAYBOOK_PLAY_CAP} per playbook (special teams not counted).")
         else:
             plan["warnings"] = self.size_warnings(tgt, plan["rows"]["PGPL"])
+            self._plan_group_rows(plan, src, tgt)
         return plan
+
+    def plan_book_groups(self, bokl):
+        """For plays copied into a playbook BEFORE copies gave them groups: the group rows each play of the playbook that has none gets, cloned from a shipped playbook of the same side that has the
+        play (the one with the most groups for it; the lowest id on a tie), within the room the save's table has. A plan for apply_plan(): rows PBAI only, plus plays_without (how many plays had
+        none), group_plays / group_no_room / group_no_source / group_rows_left_out as for a copy."""
+        plan = {"rows": {t: [] for t in PLAYBOOK_TABLE_HEADERS}, "error": None, "plays_without": 0, "group_plays": 0, "group_no_room": 0, "group_no_source": 0, "group_rows_left_out": 0}
+        if not self.can_write_groups or not self._own_links:
+            plan["error"] = ("This save has no table for play groups (or the game's own groups and playbook lists could not be read: locate qkl_boot.ast and refresh the tab), so nothing can be given."
+                             if PG is not None else "hc09_playgroups.py is missing next to the editor.")
+            return plan
+        side, keys, wkey = self.side_of(bokl), self.group_keys(bokl), self.write_key(bokl)
+        by_play = defaultdict(lambda: defaultdict(int))          # play -> shipped playbook of the same side -> rows it has for the play
+        for r in self._game_group_rows:
+            b, p = (r.get("BOKL") or "").strip(), (r.get("PBPL") or "").strip()
+            if b not in keys and self.side_of(b) == side:
+                by_play[p][b] += 1
+        per_play = []
+        for plyl in sorted(self.book_play_ids(bokl), key=lambda v: (len(v), v)):
+            if any((k, plyl) in self.play_groups or (k, plyl) in self._own_links for k in keys):
+                continue                                         # it has groups, or it is one of the playbook's own plays (some of which the game leaves without groups on purpose)
+            plan["plays_without"] += 1
+            books = by_play.get(plyl)
+            if not books:
+                plan["group_no_source"] += 1
+                continue
+            best = min(books, key=lambda b: (-books[b], len(b), b))
+            per_play.append(PG.copy_rows(PG.source_rows(self._game_group_rows, [best], plyl), wkey))
+        chosen = PG.share_rows(per_play, PLAYBOOK_GROUP_ROWS_FOR_COPIES - len(self.tables["PBAI"]))
+        plan["rows"]["PBAI"] = [r for rows in chosen for r in rows]
+        plan["group_plays"] = sum(1 for rows in chosen if rows)
+        plan["group_no_room"] = sum(1 for rows in chosen if not rows)
+        plan["group_rows_left_out"] = sum(len(rows) for rows in per_play) - len(plan["rows"]["PBAI"])
+        if not plan["plays_without"]:
+            plan["error"] = f"Every play in {self.book_label(bokl)} already has play groups."
+        elif not plan["rows"]["PBAI"]:
+            plan["error"] = (f"{plan['plays_without']} play(s) in {self.book_label(bokl)} have no play groups, but " +
+                             (f"the save's table has no room left ({PLAYBOOK_GROUP_ROWS_CAP} rows, {PLAYBOOK_GROUP_ROWS_KEEP_FREE} of them left for the game)." if plan["group_no_room"] else "no shipped playbook of this side has groups for them."))
+        return plan
+
+    def _plan_group_rows(self, plan, src, tgt):
+        """Give the plan's new plays the play groups they have in the source playbook (hc09_playgroups.source_rows / copy_rows / share_rows), filed under the target's key (write_key), within the
+        room the save's PBAI table has left. Sets plan["rows"]["PBAI"] and: group_plays (plays that got rows), group_no_room (plays left without rows for lack of room), group_no_source (plays the
+        source has no rows for), group_rows_left_out (rows that did not fit)."""
+        plan.update({"group_plays": 0, "group_no_room": 0, "group_no_source": 0, "group_rows_left_out": 0, "groups_written": self.can_write_groups and bool(self._own_links),
+                     "groups_unread": self.can_write_groups and not self._own_links})
+        if not plan["groups_written"]:
+            return                                               # no table, or the game's own playbook lists (PPPN) are unknown: without them a play the game ships without groups could get some
+        tkeys, skeys, wkey = self.group_keys(tgt), self.group_keys(src), self.write_key(tgt)
+        per_play = []
+        for plyl in dict.fromkeys((r.get("PLYL") or "").strip() for r in plan["rows"]["PGPL"]):
+            if any((k, plyl) in self.play_groups or (k, plyl) in self._own_links for k in tkeys):
+                continue                                         # the target already has rows for it (one copied in before), or it is the target's own play (the game decides its groups)
+            rows = PG.source_rows(self._game_group_rows, skeys, plyl) or PG.source_rows(self.tables["PBAI"], skeys, plyl)
+            if rows:
+                per_play.append(PG.copy_rows(rows, wkey))
+            else:
+                plan["group_no_source"] += 1
+        chosen = PG.share_rows(per_play, PLAYBOOK_GROUP_ROWS_FOR_COPIES - len(self.tables["PBAI"]))
+        plan["rows"]["PBAI"] = [r for rows in chosen for r in rows]
+        plan["group_plays"] = sum(1 for rows in chosen if rows)
+        plan["group_no_room"] = sum(1 for rows in chosen if not rows)
+        plan["group_rows_left_out"] = sum(len(rows) for rows in per_play) - len(plan["rows"]["PBAI"])
 
     def size_warnings(self, bokl, new_rows):
         """What adding these PGPL rows to a playbook would make it, when that is bigger than any playbook the game ships (PLAYBOOK_STOCK_MAX): one sentence for the total, one for the sets that would
@@ -12070,7 +12187,7 @@ class PlaybookData:
             CRASH.log_playbook_rows("copy applied", plan["rows"])
         return sum(len(r) for r in plan["rows"].values())
 
-    REMOVE_KEYS = {"PGPL": ("BOKL", "SETL", "PLYL"), "PGSS": ("BOKL", "SETL"), "PGSL": ("BOKL", "SETL", "PBFM"), "PGFM": ("BOKL", "PBFM")}
+    REMOVE_KEYS = {"PGPL": ("BOKL", "SETL", "PLYL"), "PGSS": ("BOKL", "SETL"), "PGSL": ("BOKL", "SETL", "PBFM"), "PGFM": ("BOKL", "PBFM"), "PBAI": ("BOKL", "PBPL")}
 
     def set_is_special(self, bokl, setl):
         """Is the set one of the playbook's special teams sets (kickoff, punt, kick return ...)? The game needs those. A set under a formation that has no name in the game's files cannot be told from one:
@@ -12169,15 +12286,18 @@ class PlaybookData:
         groups are not known for this playbook: then nothing can be said)."""
         if PG is None or not self.play_groups:
             return {}
-        return PG.emptied_by(self.play_groups, self.group_keys(bokl), self.book_play_ids(bokl), self.book_play_ids(bokl, excluding=gone))
+        keys = self.group_keys(bokl)
+        emptied = PG.emptied_by(self.play_groups, keys, self.book_play_ids(bokl), self.book_play_ids(bokl, excluding=gone))
+        expected = PG.all_groups(self.expected_groups, keys)          # only the playbook's own groups are required: a group only copied plays brought in may go
+        return {g: plays for g, plays in emptied.items() if g in expected}
 
     def groups_known(self, bokl):
         """Does the editor know the game's play groups for this playbook (so that a removal can be checked)?"""
-        return PG is not None and any(b in PG.books_in(self.play_groups) for b in self.group_keys(bokl))
+        return PG is not None and any(b in PG.books_in(self.expected_groups) for b in self.group_keys(bokl))
 
     def emptied_groups_text(self, bokl, emptied):
         """The refusal for a removal that would empty play groups, in words: which groups, and which of the plays being removed to keep."""
-        total = len(PG.all_groups(self.play_groups, self.group_keys(bokl)))
+        total = len(PG.all_groups(self.expected_groups, self.group_keys(bokl)))
         set_of = {pl: st for (b, st), plays in self.set_plays.items() if b == bokl for pl, _pltp in plays}
         lines = []
         for g, plays in list(emptied.items())[:3]:
@@ -12218,6 +12338,13 @@ class PlaybookData:
         left = self.book_play_ids(bokl, excluding=gone)
         plan["audibles"] = sorted((slot, p) for p, slot in self.book_audibles(bokl).items() if p not in left)      # preset audibles that would leave the playbook (said in the question, not refused)
         plan["rows"]["PGPL"] = [(bokl, s, p) for s, p in gone]
+        # A copied play that leaves the playbook takes the group rows its copy wrote with it, unless another playbook filed under the same key (a custom playbook based on this one) still has it.
+        wkey = self.write_key(bokl)
+        holders = [b for b in {b for (b, _st) in self.set_plays} if b != bokl and self.write_key(b) == wkey]
+        copied_rows = {(r.get("PBPL") or "").strip() for r in self.tables["PBAI"] if (r.get("BOKL") or "").strip() == wkey}
+        for pl in sorted({p for _s, p in gone} - left, key=lambda v: (len(v), v)):
+            if pl in copied_rows and pl in self._stock_group_plays and not any(pl in self.book_play_ids(b) for b in holders):
+                plan["rows"]["PBAI"].append((wkey, pl))
         by_set = defaultdict(set)
         for s, p in gone:
             by_set[s].add(p)
@@ -13946,6 +14073,8 @@ class App(tk.Tk):
         self.btn_pb_add.pack(side="left")
         self.btn_pb_remove = ttk.Button(bar, text="Remove selected plays", command=self.on_playbook_remove_plays)
         self.btn_pb_remove.pack(side="left", padx=(8, 0))
+        self.btn_pb_groups = ttk.Button(bar, text="Give copied plays their groups", command=self.on_playbook_give_groups)
+        self.btn_pb_groups.pack(side="left", padx=(8, 0))
         self.btn_pb_push = ttk.Button(bar, text="Put this playbook into a career...", command=self.on_push_book_to_career, state="disabled")          # profile mode only
         self.btn_pb_push.pack(side="left", padx=(8, 0))
         self.lbl_pb_cap = ttk.Label(bar, text="", foreground="gray")
@@ -14070,7 +14199,8 @@ class App(tk.Tk):
             try:
                 self.model.run_bridge(["export", "--db", db_path, "--out", tmp, "--tables", ",".join(PLAYBOOK_SAVE_TABLES + ["PBAI"])])     # PBAI: the groups of the save's own (custom) plays
                 save = {t.lower(): read_csv_dicts(os.path.join(tmp, t.lower() + ".csv")) for t in PLAYBOOK_SAVE_TABLES}
-                save["pbai"] = read_csv_dicts(os.path.join(tmp, "pbai.csv")) if os.path.isfile(os.path.join(tmp, "pbai.csv")) else []
+                if os.path.isfile(os.path.join(tmp, "pbai.csv")):          # absent (an old save without the table): copies cannot give their plays groups, and no PBAI is written
+                    save["pbai"] = read_csv_dicts(os.path.join(tmp, "pbai.csv"))
                 absent = [t for t in PLAYBOOK_SAVE_TABLES if not os.path.isfile(os.path.join(tmp, t.lower() + ".csv"))]
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
@@ -14572,6 +14702,41 @@ class App(tk.Tk):
             messagebox.showinfo("Playbooks", "No other playbook of the same side contains that play, so there is nothing to copy it from.")
             return
         self.on_playbook_add_plays(preselect=(sources[0], setl, plyl), side=side)
+
+    def on_playbook_give_groups(self):
+        """Plays copied into the selected playbook before copies gave them play groups: give each the groups it has in a shipped playbook of the same side (this save only; Save to File writes it)."""
+        data = self._playbook_data
+        book = self.tree_pb_books.selection()
+        if data is None or not book:
+            messagebox.showinfo("Playbooks", "Open the tab with a save loaded and select a playbook first.")
+            return
+        if self._playbook_data_is_stale():
+            return
+        plan = data.plan_book_groups(book[0])
+        if plan["error"]:
+            messagebox.showinfo("Play groups", plan["error"])
+            return
+        name, got = data.book_label(book[0]), plan["group_plays"]
+        notes = []
+        if plan["group_no_room"]:
+            notes.append(f"The save has room for {got} of them ({PLAYBOOK_GROUP_ROWS_CAP} play-group rows in all, {PLAYBOOK_GROUP_ROWS_KEEP_FREE} of them left for the game); the other {plan['group_no_room']} stay without.")
+        elif plan["group_rows_left_out"]:
+            notes.append("The save has no room for all their groups, so some get only their main ones.")
+        if plan["group_no_source"]:
+            notes.append(f"{plan['group_no_source']} have groups in no shipped playbook (plays you made yourself, for instance) and stay as they are.")
+        if not messagebox.askyesno("Play groups", f"{plan['plays_without']} play{'s' if plan['plays_without'] != 1 else ''} in {name} {'have' if plan['plays_without'] != 1 else 'has'} no play groups "
+                                   "(plays copied in from another playbook before the editor gave copies their groups), so Ask Coach never suggests them.\n\n"
+                                   f"Give {got} of them the groups they have in a shipped playbook?" + ("\n\n" + "\n".join(notes) if notes else "")
+                                   + "\n\nThis changes this save only (Save to File writes it)."):
+            return
+        try:
+            n = data.apply_plan(plan)
+        except ValueError as e:
+            messagebox.showerror("Play groups", str(e))
+            return
+        self.model.pb_pending = {t: data.tables[t] for t in data.dirty_tables}
+        self.mark_dirty()
+        self.lbl_playbook_status.configure(text=f"Gave {got} play{'s' if got != 1 else ''} of {name} their play groups ({n} rows) - Save to File to keep it.")
 
     def on_playbook_remove_plays(self):
         """Take the plays selected in the plays list out of the playbook selected in the books list (this save only; Save to File writes it)."""

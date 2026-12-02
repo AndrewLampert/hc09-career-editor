@@ -103,3 +103,53 @@ def audibles_of(index, book_keys, plays=None):
             keep = None if plays is None else set(plays)
             return {p: s for p, s in found.items() if keep is None or p in keep}
     return {}
+
+
+# ---- play groups for plays copied in from another playbook ------------------------------------------------------------------------------------------------------------------------------------------
+# A play copied into a playbook used to get only its link rows (PGPL), so the game had no group rows for it in that playbook and Ask Coach never suggested it (a tester's finding, 2026-12-02). The
+# copy now also writes the play's rows from the playbook it comes from, under the target playbook's key, into the save's PBAI table: the same per-playbook rows the game files hold for its own plays
+# (one row per group, with the playbook's weight `prct`). The save's table has room for a fixed number of rows (PLAYBOOK_GROUP_ROWS_CAP in the editor), so the rows are handed out fairly: first one
+# row (the play's heaviest group) to every play, then a second one to every play that has more, and so on until the room runs out.
+GROUP_COLUMNS = ("BOKL", "PBPL", "SETL", "AIGR", "PLYT", "PLF_", "vpos", "prct")
+
+
+def _weight(row):
+    value = _key(row, "prct")
+    return int(value) if value.lstrip("-").isdigit() else 0
+
+
+def source_rows(rows, book_keys, plyl):
+    """The group rows of one play in a playbook (any of its keys: itself, then the shipped playbook a custom one is based on), one per group, heaviest first (the first key's row wins a group)."""
+    keys = list(book_keys)
+    found = [r for r in rows or () if _key(r, "PBPL") == plyl and _key(r, "BOKL") in keys]
+    found.sort(key=lambda r: (keys.index(_key(r, "BOKL")), -_weight(r)))
+    out, seen = [], set()
+    for r in found:
+        g = _key(r, "AIGR")
+        if g and g not in seen:
+            seen.add(g)
+            out.append(r)
+    out.sort(key=lambda r: -_weight(r))
+    return out
+
+
+def copy_rows(rows, target_key):
+    """The rows as they go into the save for the target playbook: every column kept, the playbook key replaced."""
+    return [{c: (target_key if c == "BOKL" else _key(r, c)) for c in GROUP_COLUMNS} for r in rows]
+
+
+def share_rows(per_play, room):
+    """per_play: [[rows of one play, heaviest first]]. Hands out at most `room` rows: one to each play in turn, then a second to each play that has one, and so on. Returns [[the rows each play gets]]
+    (same order as per_play)."""
+    chosen = [[] for _ in per_play]
+    room = max(0, int(room))
+    depth = 0
+    while room > 0 and any(depth < len(rows) for rows in per_play):
+        for i, rows in enumerate(per_play):
+            if room <= 0:
+                break
+            if depth < len(rows):
+                chosen[i].append(rows[depth])
+                room -= 1
+        depth += 1
+    return chosen
