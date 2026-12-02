@@ -8685,6 +8685,8 @@ class CustomPlayDialog(tk.Toplevel):
         self.geometry("760x560")
         self.app, self.designer = app, designer
         self.profile_only = bool(getattr(app.model, "is_profile", False))          # a profile is open: the play goes into the profile only, no career is changed
+        if self.profile_only:
+            self.title("Add to my profile")
         d = designer.detail
         self.mine = designer.is_mine()
         ttk.Label(self, text=(f"Save changes to {d['play']['name']}" if self.mine else f"Add {d['play']['name']} to my game as a custom play"), font=("", 12, "bold"), padding=(14, 12, 14, 2)).pack(anchor="w")
@@ -14523,8 +14525,10 @@ class App(tk.Tk):
                     grow.append(t)
                 elif len(rows) < len(c_rows[t]):
                     shrink.append(t)
+            # `moved`: the tables whose rows are read back and compared row for row instead of trusting the bridge's per-row warnings: the link tables (rows moved up or down) and PLAB (an appended row
+            # to an empty table is compared with the leftover of the free slot: BGID ends in "ID", which the bridge's reorder check reads as an identity)
             write_tables_in_save(self.model, career_path, tmp, list(result["tables"]), allow_append=grow, allow_shrink=shrink, backup=True, wrote="the playbook",
-                                 after="the playbook", moved=tuple(t for t in result["tables"] if t in PS.LINK_TABLES))
+                                 after="the playbook", moved=tuple(t for t in result["tables"] if t in PS.LINK_TABLES or t == "PLAB"))
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
         return result
