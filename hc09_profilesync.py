@@ -110,12 +110,14 @@ def plan(profile, career, headers, side, bgid, stock_sets=()):
     for r in add.get("PBPL", []):
         added.append((r.get("name") or "").strip() or f"play {r.get('PLYL')}")
     synced, kept = [], [(n, "its ids are already used by a different play in the career") for n in skipped]
+    seen = set()                                                # plays are told apart by (SETL, PLYL), never by name: two plays of a book may share one (Codex, #151)
     for r in profile.get("PGPL", []):
         if _key(r, "BOKL") != bokl or not (_key(r, "SETL").isdigit() and _key(r, "PLYL").isdigit()):
             continue
         key = (int(r["SETL"]), int(r["PLYL"]))
-        if key not in names or key not in before_defs or names[key] in synced or any(names[key] == k[0] for k in kept):
+        if key not in names or key not in before_defs or key in seen:            # (a play left out for its ids has no copy under them in the career: it is not in before_defs)
             continue
+        seen.add(key)
         try:
             changes = PL.sync_play_definition(defs_profile, {t: new[t] for t in PL.DEFINITION_TABLES}, key[0], key[1])
         except ValueError as e:

@@ -125,5 +125,35 @@ class PlanTests(unittest.TestCase):
         self.assertIn("plays 2 -> 2", PS.summary(r))
 
 
+class SyncedByIdentityTests(unittest.TestCase):
+    """Two plays of one playbook with the same name are both brought up to date (Codex, #151: the first one's name used to make the loop skip the second)."""
+
+    def test_two_plays_with_one_name_are_both_synced(self):
+        from unittest import mock
+        prof = tables(PLAB=[plab(46, 1, "Collage")], PGPL=[row(1, 10, 100), row(1, 11, 101)],
+                      PBPL=[{"SETL": "10", "PLYL": "100", "name": "Same Name"}, {"SETL": "11", "PLYL": "101", "name": "Same Name"}])
+        car = tables(PLAB=[plab(46, 1, "Collage")], PGPL=[row(1, 10, 100), row(1, 11, 101)],
+                     PBPL=[{"SETL": "10", "PLYL": "100", "name": "Same Name"}, {"SETL": "11", "PLYL": "101", "name": "Same Name"}])
+        calls = []
+
+        def fake_sync(profile, career, setl, plyl):
+            calls.append((setl, plyl))
+            return {"PLYS": [{"PSAL": "1", "ARTL": "2", "PLYL": str(plyl), "PLRR": "0", "poso": "0"}]}
+
+        with mock.patch.object(PS.PL, "missing_definitions", lambda *a, **k: ({t: [] for t in PS.PL.DEFINITION_TABLES}, [])), mock.patch.object(PS.PL, "sync_play_definition", fake_sync):
+            r = PS.plan(prof, car, heads(), "1", "46")
+        self.assertEqual(sorted(calls), [(10, 100), (11, 101)])
+        self.assertEqual(r["synced"], ["Same Name", "Same Name"])
+
+    def test_a_play_that_appears_twice_in_the_links_is_synced_once(self):
+        from unittest import mock
+        prof = tables(PLAB=[plab(46, 1, "Collage")], PGPL=[row(1, 10, 100), row(1, 10, 100)], PBPL=[{"SETL": "10", "PLYL": "100", "name": "A"}])
+        car = tables(PLAB=[plab(46, 1, "Collage")], PGPL=[row(1, 10, 100)], PBPL=[{"SETL": "10", "PLYL": "100", "name": "A"}])
+        calls = []
+        with mock.patch.object(PS.PL, "missing_definitions", lambda *a, **k: ({t: [] for t in PS.PL.DEFINITION_TABLES}, [])),                 mock.patch.object(PS.PL, "sync_play_definition", lambda p, c, setl, plyl: (calls.append((setl, plyl)), {})[1]):
+            PS.plan(prof, car, heads(), "1", "46")
+        self.assertEqual(calls, [(10, 100)])
+
+
 if __name__ == "__main__":
     unittest.main()
