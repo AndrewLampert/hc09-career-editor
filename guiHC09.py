@@ -4359,6 +4359,8 @@ PROFILE_RETRY_SECONDS = 120              # a profile save that could not be read
 PLAYBOOK_PLAYNAMES_FILE = "pppn.csv"     # the names each playbook gives its plays (PPPN); optional: without it the master names are shown
 PLAYBOOK_GROUPS_FILE = "pbai.csv"        # the game's play groups per playbook (PBAI.AIGR); optional: without it Remove selected plays cannot check that every group keeps a play (hc09_playgroups.py)
 PLAYBOOK_GROUPS_MARKER = "pbai-source.json"
+PLAYBOOK_AUDIBLES_FILE = "pbau.csv"      # each playbook's preset audibles (PBAU, slots 1-5); optional: without it the plays list marks none (hc09_playgroups.audible_index)
+PLAYBOOK_AUDIBLES_MARKER = "pbau-source.json"
 PLAYBOOK_SAVE_TABLES = ["PGPL", "PGFM", "PGSS", "PGSL", "PBPL", "SETL", "PLAB", "SETP", "SETG", "SGFF", "PLYS", "PLPD", "PLRD", "PLCM"]
 PLAYBOOK_LINK_TABLES = ("PGPL", "PGSL", "PGSS", "PGFM")        # what puts plays and formations into a career's playbooks: without them the Playbooks tab has nothing to list
 
@@ -4400,6 +4402,10 @@ PLAYBOOK_PLAY_CAP = 200   # in-game limit per playbook (200 offensive or 200 def
 # warns, because a tester's game crashed after a whole offensive playbook was merged into another (204 plays, a set of 32).
 PLAYBOOK_STOCK_MAX = {"Offense": {"plays": 177, "set_plays": 25}, "Defense": {"plays": 100, "set_plays": 18}}
 PLAYBOOK_SIZE_NOTE = "Playbooks this large have not been tried in the game, and a game crash was reported after a merge of this size."
+# A tester's finding (2026-12-02): Ask Coach only ever suggests a playbook's OWN plays (those the game's PBAI lists for it), so a play copied in from another playbook is never among its suggestions,
+# and a playbook whose own plays of some kind were all removed cannot be repaired by copying that kind back from another playbook.
+PLAYBOOK_COPY_ASK_COACH_NOTE = ("Copied plays can be called from the play list, but Ask Coach never suggests them: it only suggests a playbook's own plays, so copying plays in does not make up for "
+                                "that playbook's own plays taken out.")
 def unmarked_plab_row(r):
     """A PLAB row of the profile as the profile has it. _verified_names puts a '*' on the name it SHOWS for a playbook that does not match the career's; that mark is for the screen and must
     never be written into a career's PLAB.BNAM (BNAM_UNMARKED keeps the real name)."""
@@ -11217,7 +11223,8 @@ class PlaybookCopyDialog(tk.Toplevel):
                   text="Plays are added INTO the playbook chosen in \"Adding INTO\" - it starts as your team's, and the list lets you "
                        "switch to your defense or any other playbook. That is the only playbook that changes. "
                        "Step 1: pick the playbook to copy FROM. Step 2: pick a play, a set or a whole formation from it. "
-                       "Step 3: say where new sets go, check the summary, then add."
+                       "Step 3: say where new sets go, check the summary, then add. "
+                       + PLAYBOOK_COPY_ASK_COACH_NOTE
                   ).pack(anchor="w", padx=10, pady=(0, 6))
 
         body = ttk.PanedWindow(self, orient="horizontal")
@@ -11633,6 +11640,7 @@ class PlaybookData:
         self.dirty_tables = set()
         self._index_structure()
         self.play_groups = PG.index_rows(g("pbai"), v("pbai")) if PG is not None else {}          # {(BOKL, PLYL): {play group}}: the game's own rows, then the save's (its custom plays)
+        self.audibles = PG.audible_index(g("pbau")) if PG is not None else {}                      # {BOKL: {PLYL: slot 1-5}}: each shipped playbook's preset audibles (PBAU)
 
         self.set_usage(coaches)
 
@@ -12144,6 +12152,13 @@ class PlaybookData:
                     keys.append(parent)
         return keys
 
+    def book_audibles(self, bokl):
+        """{PLYL: slot 1-5} of the playbook's preset audibles that it still holds: its own PBAU list, or, for a custom playbook (which has none), the list of the shipped playbook it is based on
+        (PLAB.PBPR), as the game does for per-playbook play names. {} when the game's list is not known."""
+        if PG is None or not self.audibles:
+            return {}
+        return PG.audibles_of(self.audibles, self.group_keys(bokl), self.book_play_ids(bokl))
+
     def book_play_ids(self, bokl, excluding=()):
         """The play ids in a playbook, leaving out the (SETL, PLYL) pairs in excluding."""
         gone = set(excluding)
@@ -12200,6 +12215,8 @@ class PlaybookData:
             plan["groups"] = emptied
             plan["error"] = self.emptied_groups_text(bokl, emptied)
             return plan
+        left = self.book_play_ids(bokl, excluding=gone)
+        plan["audibles"] = sorted((slot, p) for p, slot in self.book_audibles(bokl).items() if p not in left)      # preset audibles that would leave the playbook (said in the question, not refused)
         plan["rows"]["PGPL"] = [(bokl, s, p) for s, p in gone]
         by_set = defaultdict(set)
         for s, p in gone:
@@ -13913,8 +13930,8 @@ class App(tk.Tk):
         self.tree_pb_books = make_tree(panes, [("name", "Playbook"), ("side", "Side"), ("id", "ID"), ("plays", "Plays"), ("off", "Offense used by"), ("def", "Defense used by")],
                                        [200, 62, 44, 48, 120, 120], weight=3)
         self.tree_pb_forms = make_tree(panes, [("name", "Formation"), ("id", "ID"), ("sets", "Sets")], [160, 50, 44], weight=2)
-        self.tree_pb_plays = make_tree(panes, [("play", "Play"), ("set", "Set"), ("type", "Type"), ("setl", "SETL"), ("plyl", "PLYL")],
-                                       [190, 130, 46, 50, 50], weight=3, selectmode="extended")
+        self.tree_pb_plays = make_tree(panes, [("play", "Play"), ("aud", "Audible"), ("set", "Set"), ("type", "Type"), ("setl", "SETL"), ("plyl", "PLYL")],
+                                       [190, 58, 130, 46, 50, 50], weight=3, selectmode="extended")
         self._apply_pb_columns()
         self.tree_pb_books.bind("<<TreeviewSelect>>", lambda e: self._on_playbook_book_selected())
         self.tree_pb_forms.bind("<<TreeviewSelect>>", lambda e: self._on_playbook_form_selected())
@@ -14047,6 +14064,8 @@ class App(tk.Tk):
                 game["pppn"] = read_csv_dicts(os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_PLAYNAMES_FILE))
             if self._ensure_book_groups(boot_ast):
                 game["pbai"] = read_csv_dicts(os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_GROUPS_FILE))
+            if self._ensure_book_audibles(boot_ast):
+                game["pbau"] = read_csv_dicts(os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_AUDIBLES_FILE))
             tmp = tempfile.mkdtemp(prefix="hc09_playbooks_")
             try:
                 self.model.run_bridge(["export", "--db", db_path, "--out", tmp, "--tables", ",".join(PLAYBOOK_SAVE_TABLES + ["PBAI"])])     # PBAI: the groups of the save's own (custom) plays
@@ -14269,12 +14288,21 @@ class App(tk.Tk):
     def _ensure_book_groups(self, boot_ast=""):
         """Best effort: cache the game's PBAI (which play group each play of each playbook is in) for the selected qkl_boot.ast revision, as the play names are. True when the cache is there and belongs to
         that revision; False when it cannot be read (Remove selected plays then cannot check the groups and says so)."""
-        path = os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_GROUPS_FILE)
+        return PG is not None and self._ensure_shipped_table(boot_ast, "PBAI", PG.REQUIRED_COLUMNS, PLAYBOOK_GROUPS_FILE, PLAYBOOK_GROUPS_MARKER)
+
+    def _ensure_book_audibles(self, boot_ast=""):
+        """Best effort: cache the game's PBAU (each playbook's preset audibles) the same way. False when it cannot be read (the plays list then marks no audibles)."""
+        return PG is not None and self._ensure_shipped_table(boot_ast, "PBAU", PG.AUDIBLE_COLUMNS, PLAYBOOK_AUDIBLES_FILE, PLAYBOOK_AUDIBLES_MARKER)
+
+    def _ensure_shipped_table(self, boot_ast, table, required, file_name, marker_name):
+        """Export one table of the game's files into the playbook cache unless a copy made from this very qkl_boot.ast revision is there (a marker file records the archive's path, size and time).
+        True when the cache is there and belongs to that revision."""
+        path = os.path.join(PLAYBOOK_CACHE_DIR, file_name)
         boot_ast = boot_ast or self.ui_prefs.get("boot_ast_path") or ""
-        if PG is None or not (boot_ast and os.path.isfile(boot_ast)):
+        if not (boot_ast and os.path.isfile(boot_ast)):
             return False
-        marker = os.path.join(PLAYBOOK_CACHE_DIR, PLAYBOOK_GROUPS_MARKER)
-        if os.path.isfile(path) and os.path.getsize(path) > 200 and self._playbook_cache_matches(boot_ast, PLAYBOOK_GROUPS_MARKER):
+        marker = os.path.join(PLAYBOOK_CACHE_DIR, marker_name)
+        if os.path.isfile(path) and os.path.getsize(path) > 200 and self._playbook_cache_matches(boot_ast, marker_name):
             return True
         for stale in (marker, path):
             try:
@@ -14282,7 +14310,7 @@ class App(tk.Tk):
             except OSError:
                 pass
         try:
-            res = self.model.run_bridge(["shipped-table-export", "--ast", boot_ast, "--tables", "PBAI", "--require-fields", ",".join(PG.REQUIRED_COLUMNS), "--require-rows",
+            res = self.model.run_bridge(["shipped-table-export", "--ast", boot_ast, "--tables", table, "--require-fields", ",".join(required), "--require-rows",
                                          "--out-dir", PLAYBOOK_CACHE_DIR])
         except Exception:
             return False
@@ -14573,7 +14601,10 @@ class App(tk.Tk):
         if plan["missing"]:
             skipped.append(f"{plan['missing']} not in the playbook")
         unchecked = "" if plan.get("groups_checked", True) else "The game's play groups could not be read, so the editor could not check that every group keeps a play: keep at least a few plays of each kind (run, pass, blitz, prevent)."
-        detail = "\n".join(part for part in ("; ".join(extra) + "." if extra else "", "; ".join(skipped) + "." if skipped else "", unchecked) if part)
+        aud = plan.get("audibles") or []
+        audible_note = (f"Among them {'is' if len(aud) == 1 else 'are'} this playbook's preset audible{'s' if len(aud) != 1 else ''} {', '.join('#' + str(slot) for slot, _p in aud)}: "
+                        "what the game does with an audible whose play has left the playbook has not been tried.") if aud else ""
+        detail = "\n".join(part for part in ("; ".join(extra) + "." if extra else "", "; ".join(skipped) + "." if skipped else "", unchecked, audible_note) if part)
         if not messagebox.askyesno("Remove plays", f"Take {n} play{'s' if n != 1 else ''} out of {name}?\n\n" + (detail + "\n\n" if detail else "")
                                    + f"{name} goes from {plan['counted_before']} to {plan['counted_after']} plays. " + (
                 "This changes your PROFILE (Save to File writes it, and keeps a backup): every new career that picks this playbook starts without these plays; careers you already have keep theirs."
@@ -14719,8 +14750,10 @@ class App(tk.Tk):
         sel = self.tree_pb_books.selection()
         if self._playbook_data is not None and sel:
             name = self._playbook_data.book_label(sel[0])
+            n_aud = len(self._playbook_data.book_audibles(sel[0]))
             self.lbl_pb_cap.configure(
-                text=f"Viewing: {name}  -  {self._playbook_data.counted_plays(sel[0])} of {PLAYBOOK_PLAY_CAP} plays (special teams not counted)")
+                text=f"Viewing: {name}  -  {self._playbook_data.counted_plays(sel[0])} of {PLAYBOOK_PLAY_CAP} plays (special teams not counted)"
+                     + (f"  -  {n_aud} preset audible{'s' if n_aud != 1 else ''} (marked in the Audible column)" if n_aud else ""))
         else:
             self.lbl_pb_cap.configure(text="")
         tree = self.tree_pb_forms
@@ -14749,12 +14782,16 @@ class App(tk.Tk):
             return
         form = self.tree_pb_forms.selection()
         pbfm = None if (not form or form[0] == "__all__") else form[0]
+        pal = getattr(self, "_ui_palette", None)
+        tree.tag_configure("audible", foreground=pal["accent"] if pal else "#2459c4")         # the playbook's preset audibles stand out in the list
+        audibles = self._playbook_data.book_audibles(book[0])
         seen = set()
         for iid, play, setname, pltp, setl, plyl in self._playbook_data.plays_for(book[0], pbfm):
             if iid in seen:
                 continue
             seen.add(iid)
-            tree.insert("", tk.END, iid=iid, values=(play, setname, pltp, setl, plyl))
+            slot = audibles.get(plyl)
+            tree.insert("", tk.END, iid=iid, values=(play, f"#{slot}" if slot else "", setname, pltp, setl, plyl), tags=("audible",) if slot else ())
         self._finish_tree_refresh(tree)
 
     def on_playbook_search(self):
@@ -16859,7 +16896,7 @@ class App(tk.Tk):
     def _forget_playbook_names(self, keep_data=False):
         """The cached copy of the playbook names, sets, formations and plays is out of date (the game files were written: a rename, an added play, a changed play, put back): the Playbooks tab
         reads all of it again from the game files at its next use."""
-        for name in PLAYBOOK_NAME_FILES + (PLAYBOOK_PLAYNAMES_FILE, "playbook-source.json", "pppn-source.json", PLAYBOOK_GROUPS_FILE, PLAYBOOK_GROUPS_MARKER):
+        for name in PLAYBOOK_NAME_FILES + (PLAYBOOK_PLAYNAMES_FILE, "playbook-source.json", "pppn-source.json", PLAYBOOK_GROUPS_FILE, PLAYBOOK_GROUPS_MARKER, PLAYBOOK_AUDIBLES_FILE, PLAYBOOK_AUDIBLES_MARKER):
             try:
                 os.remove(os.path.join(PLAYBOOK_CACHE_DIR, name))
             except OSError:

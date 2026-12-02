@@ -37,7 +37,10 @@ export/import through HC09Editor required.
   **add plays** to your team's playbook by copying a play, a whole set or a whole
   formation from another one (200-play limit per playbook, special teams not counted;
   plays made in-game are never copied; a copy that would make a playbook bigger than any the game
-  ships, or a set hold more plays than any shipped set, warns and asks first). A team's playbook is its head coach's (the one chosen
+  ships, or a set hold more plays than any shipped set, warns and asks first; Ask Coach only ever suggests
+  a playbook's own plays, never copied ones). The plays list marks the playbook's **preset audibles**
+  (#1-#5, in colour, from the game's own lists; a custom playbook shows those of the playbook it is based on).
+  A team's playbook is its head coach's (the one chosen
   at New Career Playbook Select); the coordinators' are listed beside it. Offense and Defense
   are shown one at a time. Playbooks 1-10 (your custom playbooks) and the plays you made in the
   game are named from your profile save, found next to your career and only read.
