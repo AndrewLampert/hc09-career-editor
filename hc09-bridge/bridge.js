@@ -382,6 +382,10 @@ async function cmdImport(args) {
             table.headerBuffer.writeUInt16BE(dataRows.length, 22);
             rewriteHeaderCrc(table);
             records = table.records;
+            // The writer re-chains a table's data checksum into the next table's header only when one of its fields is flagged changed. A shrink that drops only the LAST rows changes no value of the rows that
+            // stay, and one that drops EVERY row has no record left to flag, so without this the next table's prior-CRC no longer matched ("checksum chain broken: PGPL -> PGSL", found 2026-12-02): the table
+            // is flagged itself (vendor/.../streams/TDBWriter.js reads table.forceChain).
+            table.forceChain = true;
         }
 
         // Rows are matched to records by pure position (see cmdImport's own
