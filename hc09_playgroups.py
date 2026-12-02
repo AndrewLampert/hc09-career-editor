@@ -72,3 +72,34 @@ def emptied_by(index, book_keys, plays_before, plays_after):
         if not after.get(g):
             out[g] = [p for p in before[g] if p in gone]
     return out
+
+
+# ---- preset audibles (PBAU) -----------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# The master play database (qkl_boot.ast entry 40) has a table PBAU: BOKL (the playbook), PBPL (the play), FTYP (the kind of formation the list is for, as PBFM.FTYP: 1 offense, 11 defense; 2 and 3 are the
+# offense's kickoff / punt lists, 12 and 13 the defense's return lists) and PBAU (the slot, 1-5). Checked on the shipped data (2026-12-02): 29 of the 43 offensive playbooks have an offensive list of 2-5
+# plays (the Colts' "Tom Moore Pass Attack" 4), 24 of the 36 defensive ones a defensive list of 2-5, no slot is used twice, no play is listed twice, and every listed play is in its playbook.
+AUDIBLES_CACHE_FILE = "pbau.csv"
+AUDIBLE_COLUMNS = ("BOKL", "PBPL", "FTYP", "PBAU")
+AUDIBLE_LISTS = {"1": "Offense", "11": "Defense"}     # the lists the play-call screen's audibles come from; the special-teams lists are left out
+
+
+def audible_index(*row_lists):
+    """{BOKL: {PLYL: slot}} of the offensive and defensive preset audibles in PBAU row lists (slot as an int, 1-5). Rows of the special-teams lists and rows without a slot are left out."""
+    out = defaultdict(dict)
+    for rows in row_lists:
+        for r in rows or ():
+            bokl, plyl, ftyp, slot = _key(r, "BOKL"), _key(r, "PBPL"), _key(r, "FTYP"), _key(r, "PBAU")
+            if bokl and plyl and ftyp in AUDIBLE_LISTS and slot.isdigit():
+                out[bokl].setdefault(plyl, int(slot))
+    return out
+
+
+def audibles_of(index, book_keys, plays=None):
+    """{PLYL: slot} of a playbook's preset audibles: the first of book_keys that has a list (the playbook itself, then the shipped playbook a custom one is based on), limited to `plays` when given
+    (the plays the playbook holds now)."""
+    for b in book_keys:
+        found = index.get(b)
+        if found:
+            keep = None if plays is None else set(plays)
+            return {p: s for p, s in found.items() if keep is None or p in keep}
+    return {}
