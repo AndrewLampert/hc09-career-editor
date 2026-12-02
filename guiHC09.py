@@ -106,6 +106,11 @@ except ImportError:                  # without it the play creator offers the pl
     JobCatalog = None
 
 try:
+    import hc09_profilesync as PS     # puts a custom playbook of a profile into an existing career; without it that button is missing
+except ImportError:
+    PS = None
+
+try:
     import hc09_detect          # finds RPCS3's saves and the game's files (next to this file); the editor still runs without it
 except ImportError:
     hc09_detect = None
@@ -7579,6 +7584,9 @@ class PlayDesignerDialog(tk.Toplevel):
         self.btn_convert.configure(state="normal" if getattr(self.lib, "custom", None) and GF is not None and AP is not None else "disabled")
         self.btn_cpu.configure(state="normal" if getattr(self.lib, "custom", None) and self.my_profile else "disabled")
         self.btn_rename.configure(state="normal" if getattr(self.lib, "custom", None) and self.my_profile else "disabled")
+        if getattr(self.app.model, "is_profile", False):             # a profile is open: Make custom play / Save changes write the profile only; the others write game files or need a career
+            for b in (self.btn_files, self.btn_book_name, self.btn_add, self.btn_convert, self.btn_cpu, self.btn_rename):
+                b.configure(state="disabled")
         self.lbl_make.configure(text=note)
 
     def _job_text(self, sl):
@@ -8571,7 +8579,7 @@ class SaveTargetFrame(ttk.Frame):
         profile = self.profile_var.get().strip()
         self._read_path = profile
         self._books, self._error = {}, ""
-        if not self.career_var.get().strip():
+        if not self.career_var.get().strip() and not getattr(self.app.model, "is_profile", False):
             self._error = "Load your career first (Saves... or Load Save File): the play is added to the career that is open."
         elif not profile:
             self._error = "The editor could not find your profile save (the USR-DATA in the BLUS30128-PROFILE-... folder). Open Details and pick it."
@@ -8648,7 +8656,10 @@ class SaveTargetFrame(ttk.Frame):
         self.recheck()
         if self._error:
             return self._error
-        for label, path in (("career", self.career_var.get()), ("profile", self.profile_var.get())):
+        saves = [("profile", self.profile_var.get())]
+        if self.career_var.get().strip() or not getattr(self.app.model, "is_profile", False):
+            saves.insert(0, ("career", self.career_var.get()))
+        for label, path in saves:
             if not os.path.isfile(path.strip()):
                 return f"The {label} save was not found: {path}"
         if self.bokl() is None:
@@ -8673,6 +8684,7 @@ class CustomPlayDialog(tk.Toplevel):
         make_modal(self)                                   # it reads the designer's play when a button is pressed: that play must not change behind it
         self.geometry("760x560")
         self.app, self.designer = app, designer
+        self.profile_only = bool(getattr(app.model, "is_profile", False))          # a profile is open: the play goes into the profile only, no career is changed
         d = designer.detail
         self.mine = designer.is_mine()
         ttk.Label(self, text=(f"Save changes to {d['play']['name']}" if self.mine else f"Add {d['play']['name']} to my game as a custom play"), font=("", 12, "bold"), padding=(14, 12, 14, 2)).pack(anchor="w")
@@ -8684,6 +8696,10 @@ class CustomPlayDialog(tk.Toplevel):
                         "One button does it: the editor makes the play in copies of your profile save and your career save, checks them, saves your own two files in Documents\\hc09-test-backups "
                         "and puts the copies in their place. Close RPCS3 first. Put my saves back undoes it. It has not been tried in the game yet: if the game refuses the play or shows "
                         "something odd, that is what the test is for.")).pack(anchor="w")
+        if self.profile_only:
+            ttk.Label(self, wraplength=720, justify="left", padding=(14, 0, 14, 6), foreground="#d98c1f",
+                      text="YOUR PROFILE IS OPEN, so this works on the profile only and no career is changed (ignore 'career' in the text above). Every NEW career that picks the playbook at Playbook Select "
+                           "has the play; use Put this playbook into a career (Playbooks tab) for a career you already have.").pack(anchor="w")
         row = ttk.Frame(self)
         row.pack(fill="x", padx=14, pady=(0, 6))
         ttk.Label(row, text=("Name of the play (24 characters):" if self.mine else "Name of the new play (24 characters):")).pack(side="left")
@@ -8704,7 +8720,7 @@ class CustomPlayDialog(tk.Toplevel):
             self.btn_update.pack(side="right", padx=(0, 8))
             self.btn_add = ttk.Button(btn, text="Save as a new play", command=self._add)
         else:
-            self.btn_add = ttk.Button(btn, text="Add to my game", style="Accent.TButton", command=self._add)
+            self.btn_add = ttk.Button(btn, text="Add to my profile" if self.profile_only else "Add to my game", style="Accent.TButton", command=self._add)
         self.btn_add.pack(side="right", padx=(0, 8))
         ttk.Button(btn, text="Put my saves back...", command=self._uninstall).pack(side="left")
         self._made = None
@@ -8799,8 +8815,11 @@ class CustomPlayDialog(tk.Toplevel):
         if why:
             messagebox.showerror("Save changes", why, parent=self)
             return
-        if not messagebox.askyesno("Save changes", f"Put the changes into your play \"{d.detail['play']['name']}\"?\n\nThis changes your profile save and your career save (the two USR-DATA files). Your own two files "
-                                   "are saved first in Documents\\hc09-test-backups, and Put my saves back undoes it.\n\n" + f"Profile: {profile}\nCareer: {career}", parent=self):
+        ask = (f"Put the changes into your play \"{d.detail['play']['name']}\"?\n\nThis changes your PROFILE save only (every new career that picks the playbook has the changed play; careers you already have keep their copy). "
+               f"It is saved first in Documents\\hc09-test-backups, and Put my saves back undoes it.\n\nProfile: {profile}" if self.profile_only else
+               f"Put the changes into your play \"{d.detail['play']['name']}\"?\n\nThis changes your profile save and your career save (the two USR-DATA files). Your own two files "
+               "are saved first in Documents\\hc09-test-backups, and Put my saves back undoes it.\n\n" + f"Profile: {profile}\nCareer: {career}")
+        if not messagebox.askyesno("Save changes", ask, parent=self):
             return
         keep = d.plyl
 
@@ -8812,8 +8831,10 @@ class CustomPlayDialog(tk.Toplevel):
                 return
             d.reload_mine(keep=keep)
             self.lbl_result.configure(text="The changes are in the play.")
-            messagebox.showinfo("Save changes", f"Done. Start the game, load the career and look at the play in custom playbook {result.get('bokl', '')}, under Created Plays.\n\n"
-                                f"Your own files are saved in {dest}. Put my saves back (in this window) puts them back.", parent=self)
+            messagebox.showinfo("Save changes", (f"Done: the changes are in the play in your profile (custom playbook {result.get('bokl', '')}). Start a NEW career and pick that playbook, or use Put this playbook into a career "
+                                                 f"(Playbooks tab) for one you already have.\n\nYour own profile is saved in {dest}. Put my saves back (in this window) puts it back." if self.profile_only else
+                                                 f"Done. Start the game, load the career and look at the play in custom playbook {result.get('bokl', '')}, under Created Plays.\n\n"
+                                                 f"Your own files are saved in {dest}. Put my saves back (in this window) puts them back."), parent=self)
         self._update_files(installed)
 
     def _make(self):
@@ -8832,9 +8853,14 @@ class CustomPlayDialog(tk.Toplevel):
             messagebox.showerror("Add to my game", why, parent=self)
             return
         team = t.team_line()
-        if not messagebox.askyesno("Add to my game", f"Add \"{self.name_var.get().strip()}\" to custom playbook {t.bokl()} ({t.playbook_name()})?\n\n" + (team + "\n\n" if team else "") + "This changes your profile save and your career save "
-                                   "(the two USR-DATA files). Your own two files are saved first in Documents\\hc09-test-backups, and Put my saves back undoes it.\n\n"
-                                   f"Profile: {profile}\nCareer: {career}", parent=self):
+        if self.profile_only:
+            ask = (f"Add \"{self.name_var.get().strip()}\" to custom playbook {t.bokl()} ({t.playbook_name()}) of your PROFILE?\n\nThis changes your profile save only. It is saved first in Documents\\hc09-test-backups, "
+                   f"and Put my saves back undoes it. Every new career that picks this playbook has the play; careers you already have do not change.\n\nProfile: {profile}")
+        else:
+            ask = (f"Add \"{self.name_var.get().strip()}\" to custom playbook {t.bokl()} ({t.playbook_name()})?\n\n" + (team + "\n\n" if team else "") + "This changes your profile save and your career save "
+                   "(the two USR-DATA files). Your own two files are saved first in Documents\\hc09-test-backups, and Put my saves back undoes it.\n\n"
+                   f"Profile: {profile}\nCareer: {career}")
+        if not messagebox.askyesno("Add to my profile" if self.profile_only else "Add to my game", ask, parent=self):
             return
 
         def installed(result):                                    # the files are made: put them in place (two file copies, quick)
@@ -8845,6 +8871,10 @@ class CustomPlayDialog(tk.Toplevel):
                 return
             use = t.in_use()
             self.lbl_result.configure(text=f"Added to custom playbook {t.bokl()}.")
+            if self.profile_only:
+                messagebox.showinfo("Add to my profile", f"Done: the play is in custom playbook {t.bokl()} ({t.playbook_name()}) of your profile, under Created Plays. Start a NEW career and pick that playbook at Playbook Select, "
+                                    f"or use Put this playbook into a career (Playbooks tab) for one you already have.\n\nYour own profile is saved in {dest}. Put my saves back (in this window) puts it back.", parent=self)
+                return
             messagebox.showinfo("Add to my game", f"Done. Start the game, load the career and look in custom playbook {t.bokl()} ({t.playbook_name()}), under Created Plays.\n\n" +
                                 ("" if use is not False else f"Your team does not play with custom playbook {t.bokl()} yet, so the game will not offer the play until it does: Playbooks tab, Team playbooks, choose your team, "
                                  "Change... next to Offense, pick that playbook, then Save to File.\n\n") +
@@ -9650,12 +9680,13 @@ class RenamePlaybooksDialog(WriteGuard, tk.Toplevel):
     """Rename playbooks: the game's default playbooks (89: 46 offense, 43 defense) listed with their names; give any of them a new name (21 characters), then write the names into the game's own file
     (qkl_boot.ast, table PLAB). The first time, the changed file entry is backed up and Put the names back restores it. The Playbooks tab shows the new names after a refresh."""
 
-    def __init__(self, app, boot, books, profile_path="", career_path="", custom_keys=()):
+    def __init__(self, app, boot, books, profile_path="", career_path="", custom_keys=(), profile_only=False):
         super().__init__(app)
         p = getattr(app, "_ui_palette", None)
         if p:
             self.configure(background=p["bg"])
-        self.title("Rename playbooks")
+        self.profile_only = bool(profile_only)               # the open file is a profile: only its custom playbooks are listed and nothing goes to the game files
+        self.title("Rename playbooks in your profile" if self.profile_only else "Rename playbooks")
         self.transient(app)
         self.resizable(True, True)
         self.app, self.boot, self.books = app, boot, books
@@ -9710,9 +9741,10 @@ class RenamePlaybooksDialog(WriteGuard, tk.Toplevel):
         # high display scaling even when the window is maximized.
         actions = ttk.Frame(self)
         actions.pack(fill="x", padx=14, pady=(4, 2))
-        self.btn_apply = ttk.Button(actions, text="Write the names to the game files", style="Accent.TButton", command=self._apply, state="disabled")
+        self.btn_apply = ttk.Button(actions, text="Write the names to your profile" if self.profile_only else "Write the names to the game files", style="Accent.TButton", command=self._apply, state="disabled")
         self.btn_apply.pack(side="left")
-        ttk.Button(actions, text="Put the names back...", command=self._restore).pack(side="left", padx=(8, 0))
+        if not self.profile_only:
+            ttk.Button(actions, text="Put the names back...", command=self._restore).pack(side="left", padx=(8, 0))
         self.lbl_info = ttk.Label(self, wraplength=780, justify="left", padding=(14, 2, 14, 2))
         self.lbl_info.pack(anchor="w")
         self.lbl_result = ttk.Label(self, wraplength=780, justify="left", foreground="gray", padding=(14, 2, 14, 4))
@@ -9820,7 +9852,10 @@ class RenamePlaybooksDialog(WriteGuard, tk.Toplevel):
             messagebox.showerror("Rename playbooks", "RPCS3, Xenia or HC09 for PC is running. Close it first, then try again.", parent=self)
             return
         n = len(self.staged)
-        if not messagebox.askyesno("Rename playbooks", f"Save {n} new playbook name{'s' if n != 1 else ''}?\n\nStock playbook names are written to qkl_boot.ast. Custom playbook names are written to your profile save and the open career copy. Save backups are made automatically.", parent=self):
+        ask = (f"Save {n} new playbook name{'s' if n != 1 else ''} in your profile?\n\nEvery NEW career that picks the playbook at Playbook Select starts with the new name; a career you already have keeps the name it has. A backup of the profile is made automatically."
+               if self.profile_only else
+               f"Save {n} new playbook name{'s' if n != 1 else ''}?\n\nStock playbook names are written to qkl_boot.ast. Custom playbook names are written to your profile save and the open career copy. Save backups are made automatically.")
+        if not messagebox.askyesno("Rename playbooks", ask, parent=self):
             return
         renames = dict(self.staged)
 
@@ -9852,6 +9887,11 @@ class RenamePlaybooksDialog(WriteGuard, tk.Toplevel):
             self._fill()
             count = stock_count + custom_count
             self.lbl_result.configure(text=f"Done: {count} playbook name{'s' if count != 1 else ''} saved ({stock_count} game-file, {custom_count} custom-save).")
+            if self.profile_only:
+                try:
+                    app.refresh_playbooks(force=True)             # the Playbooks tab shows the new names (nothing was pending: the dialog refuses to open with unsaved playbook edits)
+                except Exception:
+                    pass
             messagebox.showinfo("Rename playbooks", f"Done: {count} playbook name{'s' if count != 1 else ''} saved.\n\nStock names were written to the game files; custom names were written to the profile save and the career copy when present.", parent=self)
             if stock_renames:
                 app._apply_book_renames(stock_renames)
@@ -13802,6 +13842,8 @@ class App(tk.Tk):
         self.btn_pb_add.pack(side="left")
         self.btn_pb_remove = ttk.Button(bar, text="Remove selected plays", command=self.on_playbook_remove_plays)
         self.btn_pb_remove.pack(side="left", padx=(8, 0))
+        self.btn_pb_push = ttk.Button(bar, text="Put this playbook into a career...", command=self.on_push_book_to_career, state="disabled")          # profile mode only
+        self.btn_pb_push.pack(side="left", padx=(8, 0))
         self.lbl_pb_cap = ttk.Label(bar, text="", foreground="gray")
         self.lbl_pb_cap.pack(side="left", padx=(12, 0))
         panes.pack(fill="both", expand=True, padx=10, pady=(0, 4))
@@ -13828,8 +13870,11 @@ class App(tk.Tk):
             except Exception:
                 continue
             self.notebook.tab(tab, state="disabled" if (on and widget is not self.tab_playbooks) else "normal")
-        for btn in (self.btn_pb_personnel, self.btn_pb_rename, self.btn_pb_designer, self.btn_pb_profile):
+        for btn in (self.btn_pb_personnel, self.btn_pb_profile):      # (Rename playbooks and the Play creator stay: in profile mode they work on the profile)
             btn.configure(state="disabled" if on else "normal")
+        self.btn_pb_rename.configure(state="normal")
+        self.btn_pb_designer.configure(state="normal")
+        self.btn_pb_push.configure(state="normal" if (on and PS is not None) else "disabled")
         if on:
             self._pb_team_frame.pack_forget()
             self.notebook.select(self.tab_playbooks)
@@ -14429,6 +14474,114 @@ class App(tk.Tk):
         if book[0] in self.tree_pb_books.get_children():
             self.tree_pb_books.selection_set(book[0])
         self.lbl_playbook_status.configure(text=f"Removed {removed} play{'s' if removed != 1 else ''} from {name} - Save to File to keep it.")
+
+    def _read_playbook_tables(self, db_path, tables):
+        """({TABLE: rows}, {TABLE: column names}, [tables the save lacks]) of a save, read with the bridge."""
+        tmp = tempfile.mkdtemp(prefix="hc09_pbtables_")
+        try:
+            self.model.run_bridge(["export", "--db", db_path, "--out", tmp, "--tables", ",".join(tables)])
+            rows, heads, absent = {}, {}, []
+            for t in tables:
+                path = os.path.join(tmp, t.lower() + ".csv")
+                if not os.path.isfile(path):
+                    rows[t], heads[t] = [], list(PLAYBOOK_TABLE_HEADERS.get(t, []))
+                    absent.append(t)
+                    continue
+                with open(path, newline="", encoding="utf-8-sig") as f:
+                    rd = csv.DictReader(f)
+                    heads[t] = list(rd.fieldnames or [])
+                    rows[t] = list(rd)
+            return rows, heads, absent
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+
+    def push_custom_book_to_career(self, profile_path, career_path, side, bgid, stock_sets, dry_run=False):
+        """Make the career's copy of one custom playbook the profile's version of it (hc09_profilesync.plan), with a backup of the career, a check of the written links row for row and of the
+        file's structure, and the career put back if anything is wrong. dry_run: only work out what would change. Returns the plan."""
+        if PS is None:
+            raise RuntimeError("hc09_profilesync.py is missing next to the editor.")
+        p_rows, _ph, _pa = self._read_playbook_tables(profile_path, list(PS.TABLES))
+        c_rows, c_heads, c_absent = self._read_playbook_tables(career_path, list(PS.TABLES))
+        result = PS.plan(p_rows, c_rows, c_heads, side, bgid, stock_sets)
+        lacking = [t for t in result["tables"] if t in c_absent]
+        if lacking:
+            raise RuntimeError(f"This career has no {', '.join(lacking)} table, so the playbook cannot be put into it (an old save?).")
+        result["career_rows"] = {t: len(c_rows[t]) for t in result["tables"]}
+        if dry_run or not result["tables"]:
+            return result
+        tmp = tempfile.mkdtemp(prefix="hc09_pushbook_")
+        try:
+            grow, shrink = [], []
+            for t, rows in result["tables"].items():
+                heads = result["headers"][t]
+                with open(os.path.join(tmp, t.lower() + ".csv"), "w", newline="", encoding="utf-8") as f:
+                    w = csv.writer(f, lineterminator="\r\n")
+                    w.writerow(heads)
+                    for r in rows:
+                        w.writerow([r.get(h, "") for h in heads])
+                if len(rows) > len(c_rows[t]):
+                    grow.append(t)
+                elif len(rows) < len(c_rows[t]):
+                    shrink.append(t)
+            write_tables_in_save(self.model, career_path, tmp, list(result["tables"]), allow_append=grow, allow_shrink=shrink, backup=True, wrote="the playbook",
+                                 after="the playbook", moved=tuple(t for t in result["tables"] if t in PS.LINK_TABLES))
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+        return result
+
+    def on_push_book_to_career(self):
+        """Profile mode: put the selected custom playbook into a career that already exists (a new career copies it from the profile by itself)."""
+        data = self._playbook_data
+        if not getattr(self.model, "is_profile", False) or data is None or PS is None:
+            messagebox.showinfo("Playbooks", "Open your profile save first (Load Save File), then select one of its custom playbooks.")
+            return
+        if self.model.pb_pending:
+            messagebox.showinfo("Playbooks", "You have playbook changes that are not saved yet. Press Save to File first, so what goes into the career is what is in the profile.")
+            return
+        sel = self.tree_pb_books.selection()
+        pick = next(((sd, bg) for (sd, bg), info in data.bgid_info.items() if sel and info["bokl"] == sel[0] and (sd, bg) in data.profile_bgids), None)
+        if pick is None:
+            messagebox.showinfo("Playbooks", "Select one of your custom playbooks (Playbook 1 to 10, named in your profile) in the list first.")
+            return
+        profile_path = self.model.db_path
+        path = filedialog.askopenfilename(title="Pick the career to put this playbook into (its USR-DATA)", filetypes=[("All files", "*.*")],
+                                          initialdir=os.path.dirname(os.path.dirname(profile_path)) or None)
+        if not path:
+            return
+        if os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(profile_path)):
+            messagebox.showerror("Playbooks", "That is the profile itself. Pick a career save.")
+            return
+        if hc09_detect is not None and hc09_detect.classify_save(path)[0] != "career":
+            messagebox.showerror("Playbooks", "That file is not a career save (a career has 208 tables). Pick the USR-DATA of a career.")
+            return
+        if self._rpcs3_running():
+            messagebox.showerror("Playbooks", "RPCS3, Xenia or HC09 for PC is running. Close it first, then try again.")
+            return
+        side, bgid = pick
+        name = data.bgid_info[pick]["name"]
+        stock = {x for x in data.stock_sets if str(x).isdigit()}
+        folder = os.path.basename(os.path.dirname(path))
+
+        def preview():
+            return self.push_custom_book_to_career(profile_path, path, side, bgid, stock, dry_run=True)
+
+        def after_preview(result):
+            if not result["tables"]:
+                messagebox.showinfo("Playbooks", f"{folder} already holds {name} exactly as your profile has it. Nothing to change.")
+                return
+            if not messagebox.askyesno("Put the playbook into a career", f"Put {name} into {folder}?\n\n{PS.summary(result)}\n\n"
+                                       "The career's other playbooks and everything else in it stay as they are. A backup of the career is made first. The game must be closed."):
+                return
+
+            def write():
+                return self.push_custom_book_to_career(profile_path, path, side, bgid, stock)
+
+            def written(done_result):
+                messagebox.showinfo("Playbooks", f"Done: {PS.summary(done_result)}\n\nThe career's playbook is now the profile's. A backup of the career was kept next to it.")
+
+            self.run_in_thread_with_busy("Putting the playbook into the career...", write, written, error_title="Put the playbook into a career")
+
+        self.run_in_thread_with_busy("Working out what the career lacks...", preview, after_preview, error_title="Put the playbook into a career")
 
     def _apply_playbook_plan(self, plan):
         """Apply a copy plan to the in-memory playbook tables (validated; raises
@@ -16018,7 +16171,9 @@ class App(tk.Tk):
         roots = self.__dict__.setdefault("_made_roots", {})
         key = lambda p: os.path.normcase(os.path.abspath(p))
         prof, car = roots.get(key(profile_path), profile_path), roots.get(key(career_path), career_path)
-        roots[key(out_profile)], roots[key(out_career)] = prof, car
+        roots[key(out_profile)] = prof
+        if out_career:
+            roots[key(out_career)] = car
         return {"profile": prof, "career": car}
 
     def install_custom_play(self, result, profile_path, career_path):
@@ -16029,11 +16184,13 @@ class App(tk.Tk):
         made, sources = result.get("made_from") or {}, result.get("made_sources") or {}
         norm = lambda p_: os.path.normcase(os.path.abspath(p_))
         for name, given in (("profile", profile_path), ("career", career_path)):
+            if not given:                                              # a profile-only play has no career
+                continue
             # the files go over the save they were made from, or over the original save at the start of a chain of plays (each made from the copies the one before made)
             allowed = {norm(x) for x in (made.get(name), sources.get(name)) if x}
             if allowed and norm(given) not in allowed:
                 raise RuntimeError(f"These files were made from another {name} save ({sources.get(name) or made.get(name)}), so they are not put over {given}. Make the files again with the save you want them in.")
-        pairs = [("profile", result["profile"], profile_path), ("career", result["career"], career_path)]
+        pairs = [("profile", result["profile"], profile_path)] + ([("career", result["career"], career_path)] if career_path and result.get("career") else [])
         for name, new, old in pairs:
             if not os.path.isfile(new) or not os.path.isfile(old):
                 raise RuntimeError(f"The {name} file is missing: {new if not os.path.isfile(new) else old}")
@@ -16076,7 +16233,7 @@ class App(tk.Tk):
                     os.remove(tmp)
                 except OSError:
                     pass
-        self._reload_if_open(career_path)
+        self._reload_if_open(career_path or profile_path)             # (with a profile open the profile is the open save)
         return dest
 
     def restore_installed_saves(self, which="newest"):
@@ -16092,16 +16249,17 @@ class App(tk.Tk):
         dest = os.path.join(self.TEST_BACKUP_DIR, folders[0] if which == "oldest" else folders[-1])
         with open(os.path.join(dest, "info.json"), encoding="utf-8") as f:
             info = json.load(f)
-        if self._career_open(info["career"]) and self.dirty:
-            raise RuntimeError("The career that is open in the editor has unsaved changes. Save them or throw them away (Reload from File), then try again.")
+        if (self._career_open(info["career"]) or self._career_open(info["profile"])) and self.dirty:
+            raise RuntimeError("The save that is open in the editor has unsaved changes. Save them or throw them away (Reload from File), then try again.")
         safety = os.path.join(self.TEST_BACKUP_DIR, "before-put-back-" + time.strftime("%Y%m%d-%H%M%S"))      # no info.json in it: it is not offered as a backup to put back
-        for name in ("profile", "career"):
+        names = [n for n in ("profile", "career") if info.get(n)]                                              # a profile-only install has no career
+        for name in names:
             if os.path.isfile(info[name]):
                 os.makedirs(os.path.join(safety, name), exist_ok=True)
                 shutil.copy2(info[name], os.path.join(safety, name, "USR-DATA"))               # what is about to be replaced (a season played since, say) is kept
-        for name in ("profile", "career"):
+        for name in names:
             shutil.copy2(os.path.join(dest, name, "USR-DATA"), info[name])
-        self._reload_if_open(info["career"])
+        self._reload_if_open(info["career"] or info["profile"])
         info["folder"] = dest
         info["safety"] = safety
         return info
@@ -16112,12 +16270,16 @@ class App(tk.Tk):
             return "RPCS3, Xenia or HC09 for PC is running. Close it first (it rewrites the saves when it closes), then press the button again."
         if self._career_open(career_path) and self.dirty:
             return "The career that is open in the editor has unsaved changes. Save them (Save to File) or throw them away (Reload from File), then press the button again."
+        if getattr(self.model, "is_profile", False) and self.dirty:
+            return "The profile that is open in the editor has unsaved changes. Save them (Save to File) first, then press the button again."
         return None
 
     def default_save_targets(self):
         """What the save windows fill in by themselves for the open career: {"career", "profile", "sure", "out"}. sure is False when the editor found several profile saves and does not
         know which one the player uses (the windows then show the files for a check)."""
         db = self.model.db_path or ""
+        if getattr(self.model, "is_profile", False):             # the open file IS the profile: new plays go into it, no career is involved
+            return {"career": "", "profile": db, "sure": True, "out": os.path.join(os.path.expanduser("~"), "Documents", "hc09-custom-play-output")}
         override = (self.ui_prefs.get("per_save", {}).get(self.get_current_save_key()) or {}).get("profile_path", "") if db else ""
         found = find_profile_saves(db) if db else []
         profile, sure = "", False
@@ -16182,7 +16344,7 @@ class App(tk.Tk):
                     # the career. Include both saves so the designer and Rename in Playbooks
                     # agree about which custom books contain a play.
                     profile_pgpl = self._export_tables(profile, ["PGPL"])["PGPL"][1]
-                    career = self.model.db_path or ""
+                    career = "" if getattr(self.model, "is_profile", False) else (self.model.db_path or "")        # with a profile open there is no career
                     career_pgpl = []
                     career_played = None             # the custom playbooks the open career plays: its own PLAB holds those only (a career links all ten in PGPL, and keeps the playbook of just the ones it uses)
                     if career and os.path.isfile(career):
@@ -16319,7 +16481,7 @@ class App(tk.Tk):
         self._replace_and_import(out_profile, rows, prof)
         # the playbook links hold the play type (PGPL.PLTP) in the profile and in the career
         bokls, career_linked = set(), True
-        for path in (out_profile, out_career):
+        for path in [out_profile] + ([out_career] if out_career else []):
             t = prof if path == out_profile else self._export_tables(out_career, ["PGPL"])
             links = [r for r in t["PGPL"][1] if int(r["PLYL"]) == summary["plyl"] and int(r["SETL"]) == summary["setl"]]
             bokls.update(int(r["BOKL"]) for r in links)
@@ -16330,19 +16492,23 @@ class App(tk.Tk):
                     r["PLTP"] = str(summary["plyt"])
                 self._replace_and_import(path, {"PGPL": t["PGPL"][1]}, t)
         # the career's own copy of the play: brought up to date where it has one; added (with the profile's other plays of its playbooks) where it has none
-        dnames = list(DEFINITION_TABLES) + ["PGPL"]
-        prof_now, car_now = self._export_tables(out_profile, dnames), self._export_tables(out_career, dnames)
-        try:
-            changed = sync_play_definition({t: rows for t, (_h, rows) in prof_now.items()}, {t: rows for t, (_h, rows) in car_now.items()}, summary["setl"], summary["plyl"])
-        except ValueError as e:
-            raise RuntimeError(str(e))
-        if changed:
-            self._replace_and_import(out_career, changed, car_now)
-        summary["left_out"] = self._sync_career_definitions(out_profile, out_career, bokls, [k for k in lib.sets if k < CUSTOM_OFFSETS["SETL"]])
+        if out_career:
+            dnames = list(DEFINITION_TABLES) + ["PGPL"]
+            prof_now, car_now = self._export_tables(out_profile, dnames), self._export_tables(out_career, dnames)
+            try:
+                changed = sync_play_definition({t: rows for t, (_h, rows) in prof_now.items()}, {t: rows for t, (_h, rows) in car_now.items()}, summary["setl"], summary["plyl"])
+            except ValueError as e:
+                raise RuntimeError(str(e))
+            if changed:
+                self._replace_and_import(out_career, changed, car_now)
+            summary["left_out"] = self._sync_career_definitions(out_profile, out_career, bokls, [k for k in lib.sets if k < CUSTOM_OFFSETS["SETL"]])
+        else:
+            summary["left_out"] = []
         stock_ai = getattr(lib, "tables", {}).get("PBAI", [])
-        for p_ in (out_profile, out_career):                      # CPU rows for a play that has none (made before the editor wrote them), after the career's copy of the play is in place
+        copies = [out_profile] + ([out_career] if out_career else [])
+        for p_ in copies:                      # CPU rows for a play that has none (made before the editor wrote them), after the career's copy of the play is in place
             add_cpu_rows_in_save(self.model, p_, out_profile, stock_ai, backup=False)
-        self._verify_saves(out_profile, out_career)
+        self._verify_saves(*copies)
         book = ", ".join(str(b) for b in sorted(bokls))
         summary.update({"profile": out_profile, "career": out_career, "bokl": book, "made_from": self._made_from_roots(profile_path, career_path, out_profile, out_career), "made_sources": {"profile": profile_path, "career": career_path}, "career_linked": career_linked})
         summary["message"] = (f"Changed the custom play \"{name}\" (set {summary['setl']}, play {summary['plyl']}) in place; it is in custom playbook {book or '?'}.\n\n"
@@ -16359,17 +16525,20 @@ class App(tk.Tk):
         saves into out_dir (the originals are only read). Returns (the profile copy, the career copy)."""
         if not profile_path or not os.path.isfile(profile_path):
             raise RuntimeError("Pick the profile save.")
-        if not career_path or not os.path.isfile(career_path):
+        profile_only = not career_path and bool(getattr(self.model, "is_profile", False))          # a profile is open: no career is involved
+        if not profile_only and (not career_path or not os.path.isfile(career_path)):
             raise RuntimeError("Pick the career save.")
         if not out_dir:
             raise RuntimeError("Pick an output folder.")
-        out_profile, out_career = os.path.join(out_dir, "profile", "USR-DATA"), os.path.join(out_dir, "career", "USR-DATA")
-        if any(os.path.abspath(p_) in (os.path.abspath(profile_path), os.path.abspath(career_path)) for p_ in (out_profile, out_career)):
+        out_profile, out_career = os.path.join(out_dir, "profile", "USR-DATA"), ("" if profile_only else os.path.join(out_dir, "career", "USR-DATA"))
+        own = [os.path.abspath(profile_path)] + ([os.path.abspath(career_path)] if career_path else [])
+        if any(os.path.abspath(p_) in own for p_ in (out_profile, out_career) if p_):
             raise RuntimeError("The output folder would overwrite your own saves; pick another one.")
         os.makedirs(os.path.dirname(out_profile), exist_ok=True)
-        os.makedirs(os.path.dirname(out_career), exist_ok=True)
         shutil.copy2(profile_path, out_profile)
-        shutil.copy2(career_path, out_career)
+        if out_career:
+            os.makedirs(os.path.dirname(out_career), exist_ok=True)
+            shutil.copy2(career_path, out_career)
         return out_profile, out_career
 
     def _verify_saves(self, *paths):
@@ -16420,20 +16589,31 @@ class App(tk.Tk):
         out_profile, out_career = self._copy_saves_for_custom_play(profile_path, career_path, out_dir)
         ptables = ["PBPL", "SETL", "SETP", "SETG", "SGFF", "PLYS", "PLPD", "PLRD", "PLCM", "PGPL", "PGSS", "PGSL", "PGFM"]
         prof = self._export_tables(out_profile, ptables)
-        held = self._export_tables(out_career, ["PBPL", "SETL", "SETP", "SGFF"])          # ids the career holds (its copies of plays that may be gone from the profile) are not reused either
-        avoid = {"SETL": [r["SETL"] for r in held["SETL"][1]], "PLYL": [r["PLYL"] for r in held["PBPL"][1]], "SETP": [r["SETP"] for r in held["SETP"][1]], "SGF_": [r["SGF_"] for r in held["SGFF"][1]]}
+        if out_career:
+            held = self._export_tables(out_career, ["PBPL", "SETL", "SETP", "SGFF"])          # ids the career holds (its copies of plays that may be gone from the profile) are not reused either
+            avoid = {"SETL": [r["SETL"] for r in held["SETL"][1]], "PLYL": [r["PLYL"] for r in held["PBPL"][1]], "SETP": [r["SETP"] for r in held["SETP"][1]], "SGF_": [r["SGF_"] for r in held["SGFF"][1]]}
+        else:
+            avoid = None                                                                       # profile only: the ids the profile holds are what is avoided
         new, summary = build_custom_play(lib, base_plyl, name, overrides, {t: prof[t][1] for t in ptables}, plan=plan, reads=reads, alignment=alignment, avoid=avoid)
         links = career_link_rows({"PGFM": prof["PGFM"][1]}, bokl, summary["setl"], summary["plyl"], summary["plyt"])
         self._append_and_import(out_profile, {**new, **links}, prof)
-        car = self._export_tables(out_career, ["PGPL", "PGSS", "PGSL", "PGFM"])
-        links_c = career_link_rows({"PGFM": car["PGFM"][1]}, bokl, summary["setl"], summary["plyl"], summary["plyt"])
-        self._append_and_import(out_career, links_c, car)
-        summary["left_out"] = self._sync_career_definitions(out_profile, out_career, {bokl}, [k for k in lib.sets if k < CUSTOM_OFFSETS["SETL"]])      # the career's own copy of the play (and of the profile's other plays in this playbook)
+        if out_career:
+            car = self._export_tables(out_career, ["PGPL", "PGSS", "PGSL", "PGFM"])
+            links_c = career_link_rows({"PGFM": car["PGFM"][1]}, bokl, summary["setl"], summary["plyl"], summary["plyt"])
+            self._append_and_import(out_career, links_c, car)
+        summary["left_out"] = self._sync_career_definitions(out_profile, out_career, {bokl}, [k for k in lib.sets if k < CUSTOM_OFFSETS["SETL"]]) if out_career else []      # the career's own copy of the play (and of the profile's other plays in this playbook)
         stock_ai = getattr(lib, "tables", {}).get("PBAI", [])
-        for p_ in (out_profile, out_career):                      # CPU rows for the new play (and any other custom play without), AFTER its definition is in the career: the game practices it like a play made in the game
+        copies = [out_profile] + ([out_career] if out_career else [])
+        for p_ in copies:                      # CPU rows for the new play (and any other custom play without), AFTER its definition is in the career: the game practices it like a play made in the game
             add_cpu_rows_in_save(self.model, p_, out_profile, stock_ai, backup=False)
-        self._verify_saves(out_profile, out_career)
+        self._verify_saves(*copies)
         summary.update({"profile": out_profile, "career": out_career, "made_from": self._made_from_roots(profile_path, career_path, out_profile, out_career), "made_sources": {"profile": profile_path, "career": career_path}})
+        if not out_career:
+            summary["message"] = (f"Made the custom play \"{name}\" (from {summary['from']}, set {summary['setl']}, play {summary['plyl']}) in playbook {bokl} of the profile.\n\nProfile copy: {out_profile}\n\n"
+                                  "To try it: close RPCS3, back up your whole BLUS30128-PROFILE-... folder (every career shares it), copy this USR-DATA over the profile's, start the game and start a NEW career with that playbook; "
+                                  "or use Put this playbook into a career for one you already have.")
+            self._write_play_readme(out_dir, summary)
+            return summary
         summary["message"] = (f"Made the custom play \"{name}\" (from {summary['from']}, set {summary['setl']}, play {summary['plyl']}) in playbook {bokl}.\n\n"
                               f"Profile copy: {out_profile}\nCareer copy: {out_career}\n\nTo try it: close RPCS3, back up your whole BLUS30128-PROFILE-... folder (every career shares it) and the career, copy these two "
                               "USR-DATA files over them, start the game, load the career and look in the playbook under Created Plays.")
@@ -16745,7 +16925,32 @@ class App(tk.Tk):
         except Exception:
             pass
 
+    def on_open_rename_profile_playbooks(self):
+        """Profile mode: rename the profile's own custom playbooks (PLAB.BNAM of the ten rows), nothing in the game files."""
+        if PN is None:
+            messagebox.showerror("Rename playbooks", "hc09_playbooknames.py is missing next to the editor.")
+            return
+        if self.model.pb_pending:
+            messagebox.showinfo("Rename playbooks", "You have playbook changes that are not saved yet. Press Save to File first, then rename (a rename writes the profile by itself).")
+            return
+        profile_path = self.model.db_path
+
+        def work():
+            rows = self._export_tables(profile_path, ["PLAB"])["PLAB"][1]
+            return [r for r in rows if safe_int(r.get("PBGI")) is not None and 1 <= safe_int(r.get("PBGI")) <= 10 and safe_int(r.get("BGID")) is not None and 46 <= safe_int(r.get("BGID")) <= 55 and safe_int(r.get("BOFF")) in (0, 1)]
+
+        def done(custom_rows):
+            if not custom_rows:
+                messagebox.showinfo("Rename playbooks", "This profile has no custom playbooks to rename.")
+                return
+            books = PN.books_from_rows(custom_rows)
+            RenamePlaybooksDialog(self, "", books, profile_path, "", {b["key"] for b in books}, profile_only=True)
+
+        self.run_in_thread_with_busy("Reading the custom playbooks of the profile...", work, done, error_title="Rename playbooks")
+
     def on_open_rename_playbooks(self):
+        if getattr(self.model, "is_profile", False):
+            return self.on_open_rename_profile_playbooks()
         if PN is None:
             messagebox.showerror("Rename playbooks", "hc09_playbooknames.py is missing next to the editor.")
             return
