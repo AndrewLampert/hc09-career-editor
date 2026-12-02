@@ -2055,6 +2055,7 @@ class CSVModel:
         # enabled for just these tables) by save_to_db, then dropped.
         self.pb_pending = {}
         self.load_serial = 0
+        self.is_profile = False      # True when the open file is a profile save (43 tables, no players): only the playbooks of its custom playbooks can be edited
         self.save_warnings = []      # values the last save did not write (the bridge skips a value that is not a number or is out of range for its field), for the Saved message
 
     # ---------- Bridge (node bridge.js) ----------
@@ -2099,7 +2100,7 @@ class CSVModel:
 
     def _state_attrs(self):
         """The attributes a load replaces: a failed load puts them back."""
-        out = ["db_path", "pb_pending", "load_serial", "missing_tables", "pssk_stored", "stored_grades", "team_col", "max_map"]
+        out = ["db_path", "pb_pending", "load_serial", "missing_tables", "pssk_stored", "stored_grades", "team_col", "max_map", "is_profile"]
         for _code, rows_attr, headers_attr, path_attr in DB_TABLE_ATTRS:
             out += [rows_attr, headers_attr, path_attr]
         return out
@@ -2254,8 +2255,12 @@ class CSVModel:
         self.pssk_stored = len(self.pssk)
         self._pos_index_cache = {}
 
+        self.is_profile = False
         if not self.players:
-            raise ValueError("This save has no players (it is a profile or a roster save, not a career), so there is nothing to edit here.")
+            if self._file_is_profile():
+                self.is_profile = True            # no players, teams or coaches: the playbook tables are what there is to edit
+            else:
+                raise ValueError("This save has no players (it is a roster save, not a career or a profile), so there is nothing to edit here.")
 
         # An existing coach's blank extra field gets the default 1
         coach_extra = ["CSPC", "SKPC", "SKPA", "SKPF", "CHEM"]
@@ -2269,6 +2274,15 @@ class CSVModel:
 
         self.team_col = detect_team_col_case_sensitive(self.player_headers)
         self.max_map = build_player_max_map(self.player_headers)
+
+    def _file_is_profile(self):
+        """True when the open file is a profile save (the game's 43-table save of a person's custom playbooks, plays and settings), not a career or a roster save."""
+        if hc09_detect is None:
+            return False
+        try:
+            return hc09_detect.classify_save(self.db_path)[0] == "profile"
+        except Exception:
+            return False
 
     def staff_skills_mask(self, pnid):
         """The special-skill mask of a person (PNid), 0 if they have none. If a save has two rows for one person (the
@@ -13673,10 +13687,14 @@ class App(tk.Tk):
         top.pack(fill="x", padx=10, pady=(10, 4))
         ttk.Label(top, text="Playbooks").pack(side="left")
         ttk.Button(top, text="Load / Refresh", command=lambda: self.refresh_playbooks(force=True)).pack(side="left", padx=8)
-        ttk.Button(top, text="Profile save...", command=self.on_pick_profile).pack(side="left")
-        ttk.Button(top, text="Set personnel...", command=self.on_open_personnel).pack(side="left", padx=(8, 0))
-        ttk.Button(top, text="Rename playbooks...", command=self.on_open_rename_playbooks).pack(side="left", padx=(8, 0))
-        ttk.Button(top, text="Play creator...", command=self.on_open_play_designer).pack(side="left", padx=(8, 0))
+        self.btn_pb_profile = ttk.Button(top, text="Profile save...", command=self.on_pick_profile)
+        self.btn_pb_profile.pack(side="left")
+        self.btn_pb_personnel = ttk.Button(top, text="Set personnel...", command=self.on_open_personnel)
+        self.btn_pb_personnel.pack(side="left", padx=(8, 0))
+        self.btn_pb_rename = ttk.Button(top, text="Rename playbooks...", command=self.on_open_rename_playbooks)
+        self.btn_pb_rename.pack(side="left", padx=(8, 0))
+        self.btn_pb_designer = ttk.Button(top, text="Play creator...", command=self.on_open_play_designer)
+        self.btn_pb_designer.pack(side="left", padx=(8, 0))
         ttk.Button(top, text="Help", command=self._toggle_pb_help).pack(side="left", padx=(8, 0))
         self._pb_top_frame = top
         self.lbl_playbook_status = ttk.Label(top, text="Open this tab after loading a save.", foreground="gray")
@@ -13692,7 +13710,10 @@ class App(tk.Tk):
             "their own, shown beside it, and a team marked (OC) or (DC) in the table has that playbook only as a "
             "coordinator's. Change... sets one of the game's playbooks on the head coach and both coordinators; a custom "
             "playbook is set on the head coach only, as the game's own Playbook Select does. Show: Offense / Defense picks "
-            "which side's playbooks, find results and Add button you are working with. Then Save to File."
+            "which side's playbooks, find results and Add button you are working with. Then Save to File.\n\n"
+            "A PROFILE save (the BLUS30128-PROFILE-... folder next to your careers) can be loaded too. Only this tab works then, and it edits your custom playbooks 1-10 in the profile: "
+            "every NEW career that picks one at Playbook Select starts with them as they are here, and a career you already have keeps its own copy. Plays you made in the game "
+            "are already in the profile, so they can be added to any of the ten. The profile is shared by all your careers: a backup is kept every time it is saved."
         )
         help_frame = ttk.Frame(root)         # shown by the Help button
         lbl = tk.Label(help_frame, text=help_text, wraplength=1000, justify="left", fg="gray")
@@ -13702,6 +13723,7 @@ class App(tk.Tk):
 
         team = ttk.LabelFrame(root, text="Team playbooks")
         team.pack(fill="x", padx=10, pady=(0, 6))
+        self._pb_team_frame = team
         trow = ttk.Frame(team)
         trow.pack(fill="x", padx=6, pady=6)
         ttk.Label(trow, text="Team:").pack(side="left")
@@ -13727,6 +13749,7 @@ class App(tk.Tk):
 
         search = ttk.Frame(root)
         search.pack(fill="x", padx=10, pady=(2, 4))
+        self._pb_search_frame = search
         self.pb_side_var = tk.StringVar(value="Offense")
         ttk.Label(search, text="Show:", font=bold).pack(side="left")
         for word in ("Offense", "Defense"):
@@ -13796,6 +13819,24 @@ class App(tk.Tk):
         self.tree_pb_found.bind("<<TreeviewSelect>>", lambda e: self._on_playbook_found_selected())
         self._playbook_hits = {}
 
+    def _set_profile_mode(self, on):
+        """A profile save is open: only the Playbooks tab applies, and it works on the profile's own playbooks (no team, no coaches, no game-file tools). Off again when a career is loaded."""
+        self._profile_mode = bool(on)
+        for tab in self.notebook.tabs():
+            try:
+                widget = self.notebook.nametowidget(tab)
+            except Exception:
+                continue
+            self.notebook.tab(tab, state="disabled" if (on and widget is not self.tab_playbooks) else "normal")
+        for btn in (self.btn_pb_personnel, self.btn_pb_rename, self.btn_pb_designer, self.btn_pb_profile):
+            btn.configure(state="disabled" if on else "normal")
+        if on:
+            self._pb_team_frame.pack_forget()
+            self.notebook.select(self.tab_playbooks)
+        elif not self._pb_team_frame.winfo_manager():
+            self._pb_team_frame.pack(fill="x", padx=10, pady=(0, 6), before=self._pb_search_frame)
+        self._apply_pb_columns()
+
     def _on_notebook_tab_changed(self, _event=None):
         try:
             current = self.notebook.nametowidget(self.notebook.select())
@@ -13840,7 +13881,8 @@ class App(tk.Tk):
                 and all(os.path.isfile(os.path.join(PLAYBOOK_CACHE_DIR, f)) for f in PLAYBOOK_NAME_FILES))
 
     def refresh_playbooks(self, force=False):
-        if not self.model.db_path or not self.model.players:
+        profile_mode = bool(getattr(self.model, 'is_profile', False))
+        if not self.model.db_path or not (self.model.players or profile_mode):
             self.lbl_playbook_status.configure(text="Load a save first.")
             return
         stamp = self._playbook_stamp_now()
@@ -13859,7 +13901,7 @@ class App(tk.Tk):
         # Resolve the archive even when CSVs exist: their manifest must match this
         # exact file revision, not merely a previous install at the same cache path.
         boot_ast = self._find_boot_ast("Playbooks", "playbook, formation, set and play names")
-        db_path, coaches = self.model.db_path, list(self.model.coaches)
+        db_path, coaches = self.model.db_path, ([] if profile_mode else list(self.model.coaches))
         override = (self.ui_prefs.get("per_save", {}).get(self.get_current_save_key()) or {}).get("profile_path", "")
 
         def work():
@@ -13878,7 +13920,11 @@ class App(tk.Tk):
                 absent = [t for t in PLAYBOOK_SAVE_TABLES if not os.path.isfile(os.path.join(tmp, t.lower() + ".csv"))]
             finally:
                 shutil.rmtree(tmp, ignore_errors=True)
-            profile_path, profile, flagged, problems = self._choose_profile(db_path, game, save, override)
+            if profile_mode:                                    # the open file IS the profile: its own definitions name its custom playbooks and plays
+                profile = self._read_profile_names(db_path)
+                profile_path, flagged, problems = db_path, [], ([] if profile else ["this profile has no custom playbook content to name"])
+            else:
+                profile_path, profile, flagged, problems = self._choose_profile(db_path, game, save, override)
             return PlaybookData(game, save, coaches, profile), stamp, profile_path, flagged, list(problems) + playbook_table_problems(absent, save)
 
         def done(result):
@@ -14121,7 +14167,10 @@ class App(tk.Tk):
         """One side is shown at a time, so the Side column (the same on every row) and the other side's
         'used by' column are hidden; the values stay in the table."""
         used = "off" if self.pb_side_var.get() == "Offense" else "def"
-        self.tree_pb_books.configure(displaycolumns=("name", "id", "plays", used))
+        if getattr(self.model, "is_profile", False):                      # a profile has no teams: nothing uses a playbook there
+            self.tree_pb_books.configure(displaycolumns=("name", "id", "plays"))
+        else:
+            self.tree_pb_books.configure(displaycolumns=("name", "id", "plays", used))
 
     def _toggle_pb_help(self):
         frame = self._pb_help_frame
@@ -14247,7 +14296,9 @@ class App(tk.Tk):
                 tree.insert("", tk.END, iid=bokl, values=(name, side, ident, plays, off, dfn))
         notes = [] if data.have_game_names else ["no game names - showing IDs only"]
         unnamed = sum(1 for row in data.books() if not data.book_names.get(row[0]))
-        if self._playbook_profile:
+        if getattr(self.model, 'is_profile', False):
+            notes.append("YOUR PROFILE: every new career copies its custom playbooks from here (a career you already have keeps its own copy)")
+        elif self._playbook_profile:
             notes.append("custom names from " + recent_file_display(self._playbook_profile))
             if self._playbook_flagged:
                 notes.append("* = this career's playbook has different plays than the profile's: " + ", ".join(self._playbook_flagged))
@@ -14363,7 +14414,9 @@ class App(tk.Tk):
             skipped.append(f"{plan['missing']} not in the playbook")
         detail = "\n".join(part for part in ("; ".join(extra) + "." if extra else "", "; ".join(skipped) + "." if skipped else "") if part)
         if not messagebox.askyesno("Remove plays", f"Take {n} play{'s' if n != 1 else ''} out of {name}?\n\n" + (detail + "\n\n" if detail else "")
-                                   + f"{name} goes from {plan['counted_before']} to {plan['counted_after']} plays. This changes this save only (Save to File writes it; a new career copies its playbooks from your profile)."):
+                                   + f"{name} goes from {plan['counted_before']} to {plan['counted_after']} plays. " + (
+                "This changes your PROFILE (Save to File writes it, and keeps a backup): every new career that picks this playbook starts without these plays; careers you already have keep theirs."
+                if getattr(self.model, 'is_profile', False) else "This changes this save only (Save to File writes it; a new career copies its playbooks from your profile).")):
             return
         try:
             removed = data.apply_removal(plan)
@@ -14712,6 +14765,15 @@ class App(tk.Tk):
         # boosted" flags too so they don't get silently skipped later.
         self.motivator_pending_boosts = {}
 
+        if getattr(self.model, 'is_profile', False):                         # a profile: no players, teams or coaches. Only its playbooks can be edited
+            self._set_profile_mode(True)
+            self.lbl_status.configure(text=f"Loaded PROFILE: {recent_file_display(db_path)}  | only the Playbooks tab applies (your custom playbooks 1-10)")
+            self.clear_dirty()
+            self._refresh_recent_files_ui(save_recent_file(db_path))
+            self.refresh_playbooks(force=True)
+            return
+        self._set_profile_mode(False)
+
         if not self.model.team_col:
             messagebox.showwarning(
                 "Team Column Not Found",
@@ -14741,7 +14803,7 @@ class App(tk.Tk):
 
             start = self._save_dialog_dir()
             db_path = filedialog.askopenfilename(
-                title="Select your career save file (USR-DATA)",
+                title="Select your career or profile save file (USR-DATA)",
                 filetypes=[("All files", "*.*")],
                 **({"initialdir": start} if start else {})
             )
@@ -14886,7 +14948,7 @@ class App(tk.Tk):
         self._saves_dlg = SavesDialog(self)
 
     def on_save(self):
-        if not self.model.players:
+        if not (self.model.players or getattr(self.model, 'is_profile', False)):
             messagebox.showinfo("Nothing to save", "Load a save file first.")
             return
 
@@ -14916,6 +14978,9 @@ class App(tk.Tk):
         skipped = list(getattr(self.model, "save_warnings", []) or [])
         text = (f"Changes written directly to:\n{self.model.db_path}\n\n"
                 f"Backup of the previous version saved to:\n{backup_path}")
+        if getattr(self.model, 'is_profile', False):
+            text += ("\n\nThis is your profile: every NEW career that picks one of these playbooks at Playbook Select starts with them as they are now. "
+                     "A career you already have keeps its own copy. Close RPCS3 before you copy or restore the profile.")
         if skipped:
             messagebox.showwarning("Saved, but some values were not written", text + f"\n\n{len(skipped)} value{'s' if len(skipped) != 1 else ''} could not be written (not a number, or out of range for the field):\n" + "\n".join(skipped[:8])
                                    + (f"\nand {len(skipped) - 8} more" if len(skipped) > 8 else ""))

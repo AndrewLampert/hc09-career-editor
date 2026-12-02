@@ -73,3 +73,11 @@ Still to find out: when a career is started, how the game copies the profile's p
 - How the game picks the profile's definitions up when a career runs, and what happens when the career is loaded with a different profile.
 - The meaning of the `PLYS`, `SETP` and `SETG` columns.
 - What the game stores when a team is given a custom playbook. The Team playbooks picker does not offer them.
+
+## Editing the profile's own playbooks (2026-12-02)
+
+Load Save File accepts a profile save (`BLUS30128-PROFILE-*/USR-DATA`: 43 tables, no PLAY / TEAM / COCH). The window then switches to profile mode: only the Playbooks tab is usable, the team box, the used-by columns and the career-only tools (Set personnel, Rename playbooks, Play creator, Profile save...) are off, and the tab reads the profile as both the save and the source of the custom names. **Add plays...** and **Remove selected plays** edit the profile's own link tables (`PGPL`, `PGSS`, `PGSL`, `PGFM`) of its ten custom playbooks (`PLAB` has ten rows: five offense, five defense in the user's profile); the definitions of the custom plays (`PBPL`, `SETL`, `SETP`, `SETG`, `SGFF`, `PLYS`, `PLPD`, `PLRD`, `PLCM`) are already there, so a play made in the game can be linked into any of them. Save to File writes through the same import as a career with a backup copy; checked on a copy: only the playbook link tables change, the file verifies, and it reads back.
+
+What it means for the game: a new career copies a custom playbook (its `PLAB` row and the definitions of its custom plays) from the profile when it is chosen at Playbook Select, so an edit reaches every NEW career; a career that already exists keeps its own copy and is not touched. The profile is shared by every career: a mistake is the user's whole set of custom plays. Not tried in the game yet.
+
+Bridge fix found on the way: a write that only shrank a table by its LAST rows (`--allow-shrink`) failed the bridge's own check ("checksum chain broken: PGPL -> PGSL") because the library re-serializes a table only when a field is flagged changed; the bridge now flags one. It affected Remove selected plays on a career as well, whenever the removed plays were the last rows (for example plays just added).

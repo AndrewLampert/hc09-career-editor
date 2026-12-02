@@ -382,6 +382,12 @@ async function cmdImport(args) {
             table.headerBuffer.writeUInt16BE(dataRows.length, 22);
             rewriteHeaderCrc(table);
             records = table.records;
+            // The writer re-serializes a table (and re-chains the checksums of the tables after it) only when one of its fields is flagged as changed. A shrink that drops only the LAST rows changes no value
+            // of the rows that stay, so without this the table kept its old data checksum and the next table's prior-CRC no longer matched ("checksum chain broken: PGPL -> PGSL", found 2026-12-02).
+            if (records.length) {
+                const first = Object.values(records[0].fields)[0];
+                if (first) first.isChanged = true;
+            }
         }
 
         // Rows are matched to records by pure position (see cmdImport's own
