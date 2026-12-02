@@ -3,8 +3,11 @@
 How the game works it out (rebuilt from the game's code and checked against overalls read off the running game; see docs/hc09_position_presets.md):
 
 1. The preset's rows of the game table PEPW (one row per preset and statistic): the statistic id (PDGS), its weight (PGSW) and a maximum (pgms).
-2. A statistic's value for a player: one season or the whole career, from the statistics tables of the save. The formulas are in docs/production_stat_map.json. The season is the last one that was
-   completed, SEAI.SEYR - 1 (255 while the first season is still being played). A value is 0 when the player has no games in that scope.
+2. A statistic's value for a player: one season or the whole career, from the statistics tables of the save. The formulas are in docs/production_stat_map.json. The season is the one being played
+   once regular-season games have been played (SEAI.SEST 0 = the regular season, and SEAI.SEWN above 0 weeks played), else the last one that was completed, SEAI.SEYR - 1 (255 while the first season is
+   still being played). Read off the running game (Evaluate Roster, PROD column): at the start of a regular season (SEWN 0), in the preseason and in the offseason it is the last completed season,
+   at the end of a regular season (SEWN 16) the current one. (SEWN also counts weeks in the offseason: 10 on draft day, so it cannot be used alone.) What the game reads in the playoffs is not known.
+   A value is 0 when the player has no games in that scope.
 3. The reference is the league's best value of that statistic (table PGST, column PGBS), lowered to the preset's maximum when that is not 0 and smaller.
 4. The grade of a statistic: 0 when the value is 0 or below, 100 when it reaches the reference, else its percentage of the reference (whole number). The two ends are the game's; the percentage between
    them was chosen because it fits the overalls read from the game best (the game reads a lookup curve that was not taken apart).
@@ -138,7 +141,9 @@ class ProductionData:
         if season is not None:
             self.season = season
         elif sea is not None and str(sea.get("SEYR", "")).strip() != "":
-            self.season = (_to_int(sea.get("SEYR")) - 1) % 256       # the last completed season (255 while the first one is being played)
+            year = _to_int(sea.get("SEYR"))
+            in_season = str(sea.get("SEST", "")).strip() == "0" and _to_int(sea.get("SEWN")) > 0      # the regular season, with at least one week played
+            self.season = (year if in_season else year - 1) % 256    # the current season once games count, else the last completed one (255 while the first one is being played)
         else:
             self.season = None
         self.available = bool(self.best) and self.season is not None and stat_map is not None      # a save with no statistics yet still gives 0 for everyone: that is a result, not a gap
